@@ -1,14 +1,7 @@
 import { cargoLiabilityLabel } from "../lib/cargoLiabilityPresentation.js";
-import { getVehicleTypeLabel } from "../lib/statusMeta.js";
+import { getFleetStatusLabel, getVehicleTypeLabel } from "../lib/statusMeta.js";
 
 const UNKNOWN = "Chưa cập nhật";
-const VEHICLE_STATUS_LABELS = {
-  VERIFIED: "Đã duyệt",
-  PENDING: "Chờ duyệt",
-  REJECTED: "Từ chối",
-  INACTIVE: "Ngừng hoạt động",
-  DRAFT: "Bản nháp",
-};
 
 const formatPayload = (value) =>
   value === null || value === undefined ? UNKNOWN : `${value} tấn`;
@@ -75,14 +68,19 @@ export function mapCarrierProfile({ company, vehicles = [], drivers = [], review
       type: getVehicleTypeLabel(vehicle.vehicleType) || UNKNOWN,
       brand: vehicle.bodyType || UNKNOWN,
       payload: formatPayload(vehicle.payloadCapacity),
-      status: VEHICLE_STATUS_LABELS[vehicle.status] || vehicle.status || UNKNOWN,
+      status: getFleetStatusLabel(vehicle.status, UNKNOWN),
     })),
     drivers: drivers.map((driver) => ({
       id: driver.id,
       name: driver.fullName || UNKNOWN,
       phone: driver.phone || UNKNOWN,
       license: driver.licenseNumber || UNKNOWN,
-      safetyRecord: driver.status === "VERIFIED" ? "Đã xác thực" : "Chưa xác thực",
+      safetyRecord:
+        driver.status === "VERIFIED"
+          ? "Đã xác thực"
+          : driver.status === "EXPIRED"
+            ? "Hết hạn"
+            : "Chưa xác thực",
     })),
   };
 }

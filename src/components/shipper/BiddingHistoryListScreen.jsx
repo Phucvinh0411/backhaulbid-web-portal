@@ -44,8 +44,13 @@ import PageHeader from "@/components/common/PageHeader";
 import StatCard from "@/components/common/StatCard";
 import { ErrorState, ListSkeleton } from "@/components/ui";
 import { useGlobalNotification } from "@/components/common/NotificationPopup";
-import { auctionService } from "@/services/auctionService";
-import { mapBackendToShipment } from "@/services/shipperAuctionMapper";
+import { listAuctions, listBids } from "@/services/biddingApi";
+import { contractApi } from "@/services/contractApi";
+import { getPaginationItemAriaLabel } from "@/lib/format";
+import {
+  computeShipperHistoryKpis,
+  loadShipperAuctionHistoryData,
+} from "@/services/shipperAuctionMapper";
 
 const getTrackingHref = (shipment) =>
   shipment?.tripId
@@ -74,11 +79,12 @@ export default function BiddingHistoryListScreen() {
     setLoading(true);
     setLoadError("");
     try {
-      const response = await auctionService.getShipperAuctions();
-      const auctionsData = Array.isArray(response)
-        ? response
-        : (response?.data?.data || response?.data?.content || response?.content || response?.data || []);
-      setShipments(auctionsData.map(mapBackendToShipment));
+      const mapped = await loadShipperAuctionHistoryData({
+        listAuctions,
+        listTrips: (params) => contractApi.listTrips(params).catch(() => []),
+        listBids,
+      });
+      setShipments(mapped);
     } catch {
       const message = "Không thể tải lịch sử đấu giá.";
       setLoadError(message);
@@ -148,23 +154,7 @@ export default function BiddingHistoryListScreen() {
   }, [shipments]);
 
   // Compute live KPI analytics
-  const kpis = useMemo(() => {
-    const total = shipments.length;
-    const active = shipments.filter((s) => s.status === "active_bids").length;
-    const completed = shipments.filter((s) => s.status === "completed").length;
-    
-    // Total savings computed
-    const totalSavings = shipments.reduce((sum, s) => {
-      if (s.status === "cancelled") return sum;
-      const finalPrice = s.finalPrice || s.currentLowestBid || 0;
-      if (finalPrice > 0) {
-        return sum + (s.maxPrice - finalPrice);
-      }
-      return sum;
-    }, 0);
-
-    return { total, active, completed, totalSavings };
-  }, [shipments]);
+  const kpis = useMemo(() => computeShipperHistoryKpis(shipments), [shipments]);
 
   // Status options helper
   const getStatusDetails = (status) => {
@@ -173,6 +163,10 @@ export default function BiddingHistoryListScreen() {
         return { label: "Chờ đấu giá", color: "warning" };
       case "active_bids":
         return { label: "Đang đấu giá", color: "primary" };
+      case "awaiting_winner":
+        return { label: "Chờ chọn người thắng", color: "warning" };
+      case "ended_no_winner":
+        return { label: "Kết thúc, không có giá", color: "default" };
       case "awarded":
         return { label: "Đã chốt thầu", color: "info" };
       case "shipping":
@@ -343,6 +337,7 @@ export default function BiddingHistoryListScreen() {
             <Tab label="Tất cả phiên" value="all" />
             <Tab label="Chờ đấu giá" value="pending_bids" />
             <Tab label="Đang đấu giá" value="active_bids" />
+            <Tab label="Chờ chọn người thắng" value="awaiting_winner" />
             <Tab label="Đã chốt thầu" value="awarded" />
             <Tab label="Đang vận chuyển" value="shipping" />
             <Tab label="Đã hoàn thành" value="completed" />
@@ -596,6 +591,7 @@ export default function BiddingHistoryListScreen() {
                                     component={Link}
                                     href={`/shipper/bidding/history?id=${shipment.id}`}
                                     size="small"
+                                    aria-label="Xem thầu và chi tiết"
                                     className="text-[var(--color-brand)] hover:bg-[var(--color-brand)]/5 bg-surface-sunken"
                                   >
                                     <VisibilityIcon fontSize="small" />
@@ -607,6 +603,7 @@ export default function BiddingHistoryListScreen() {
                                     <Link href={getTrackingHref(shipment)} passHref>
                                       <IconButton
                                         size="small"
+                                        aria-label="Định vị hành trình"
                                         className="text-info hover:bg-info-soft bg-surface-sunken"
                                       >
                                         <LocalShippingIcon fontSize="small" />
@@ -620,6 +617,7 @@ export default function BiddingHistoryListScreen() {
                                     <Link href={`/shipper/contracts?id=${shipment.id}`} passHref>
                                       <IconButton
                                         size="small"
+                                        aria-label="Xem hợp đồng"
                                         className="text-brand hover:bg-brand-soft bg-surface-sunken"
                                       >
                                         <DescriptionIcon fontSize="small" />
@@ -679,6 +677,7 @@ export default function BiddingHistoryListScreen() {
               count={totalPages}
               page={page}
               onChange={(e, val) => setPage(val)}
+              getItemAriaLabel={getPaginationItemAriaLabel}
               variant="outlined"
               shape="rounded"
               size="small"

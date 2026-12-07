@@ -21,17 +21,9 @@ import CarrierReviewsCard from "@/components/shipper/carrier-detail/CarrierRevie
 import { getReviewHeadline } from "@/components/shipper/carrier-detail/carrierReviewPresentation";
 import { carrierProfileApi } from "@/services/carrierProfileApi";
 import { VEHICLE_TYPE_LABELS } from "@/services/fleetApi";
+import { getFleetStatusLabel } from "@/lib/statusMeta";
 import { mapCarrierReviews } from "@/services/carrierProfileMapper";
 import { getApiErrorMessage } from "@/services/errorMessage";
-
-const VEHICLE_STATUS = {
-  VERIFIED: "Đã duyệt",
-  PENDING: "Chờ duyệt",
-  REJECTED: "Bị từ chối",
-  INACTIVE: "Ngừng sử dụng",
-  ACTIVE: "Đang hoạt động",
-  BLOCKED: "Đã khóa",
-};
 
 const unwrap = (value) => value?.data ?? value;
 const rows = (value) => {
@@ -133,13 +125,13 @@ export default function CarrierCapabilityPanel({ accountId }) {
     },
     { key: "bodyType", label: "Thân xe" },
     { key: "payloadCapacity", label: "Tải trọng", render: (vehicle) => vehicle.payloadCapacity == null ? "Chưa cập nhật" : `${vehicle.payloadCapacity} tấn` },
-    { key: "status", label: "Trạng thái", render: (vehicle) => VEHICLE_STATUS[vehicle.status] || vehicle.status || "Chưa cập nhật" },
+    { key: "status", label: "Trạng thái", render: (vehicle) => getFleetStatusLabel(vehicle.status) },
   ];
   const driverColumns = [
     { key: "fullName", label: "Tài xế" },
     { key: "licenseNumber", label: "Số bằng lái" },
     { key: "phone", label: "Điện thoại" },
-    { key: "status", label: "Trạng thái", render: (driver) => VEHICLE_STATUS[driver.status] || driver.status || "Chưa cập nhật" },
+    { key: "status", label: "Trạng thái", render: (driver) => getFleetStatusLabel(driver.status) },
   ];
 
   return (

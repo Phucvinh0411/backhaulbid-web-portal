@@ -185,7 +185,7 @@ export default function AdminUsersPage() {
   return (
     <AdminPageShell>
       <AdminPageHeader
-        title="Quản lý người dùng & eKYC"
+        title="Quản lý người dùng"
         subtitle="Theo dõi và quản lý tài khoản chủ hàng, chủ xe và tài xế trên hệ thống."
         breadcrumbs={[
           { label: "Tổng quan", path: "/admin" },

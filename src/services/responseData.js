@@ -15,13 +15,9 @@ export function getPageItems(response) {
 
 export function getPageMeta(response) {
   const items = getPageItems(response);
-  const source = response?.pagination
-    ? response
-    : response?.data?.pagination
-      ? response.data.pagination
-      : response?.data && !Array.isArray(response.data)
-        ? response.data
-        : response;
+  const nested =
+    response?.data && !Array.isArray(response.data) ? response.data : response;
+  const source = response?.pagination || nested?.pagination || nested;
 
   const totalItems = Number(source?.totalItems ?? source?.totalElements ?? source?.total ?? items.length);
   const pageSize = Number(source?.pageSize ?? source?.size ?? (items.length || 10));

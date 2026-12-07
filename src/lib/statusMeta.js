@@ -227,3 +227,20 @@ export const ADMIN_STATUS_META = Object.freeze({
 
 export const getAdminStatusMeta = (status) =>
   ADMIN_STATUS_META[status] || { label: status || "Chưa rõ", tone: "neutral" };
+
+export const FLEET_STATUS_LABELS = Object.freeze({
+  VERIFIED: "Đã duyệt",
+  PENDING: "Chờ duyệt",
+  REJECTED: "Bị từ chối",
+  INACTIVE: "Ngừng sử dụng",
+  ACTIVE: "Đang hoạt động",
+  BLOCKED: "Đã khóa",
+  EXPIRED: "Hết hạn",
+  DRAFT: "Bản nháp",
+});
+
+/** Readable Vietnamese label for carrier vehicles and drivers across profile/capability views. */
+export const getFleetStatusLabel = (status, fallback = "Chưa cập nhật") => {
+  if (!status) return fallback;
+  return FLEET_STATUS_LABELS[status] || status;
+};

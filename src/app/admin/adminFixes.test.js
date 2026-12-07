@@ -277,5 +277,7 @@ describe("admin queue filters, cross-page fetching, and settings validations", (
     const usersSrc = fs.readFileSync(path.join(SRC_ROOT, "app/admin/users/page.jsx"), "utf8");
     assert.match(usersSrc, /ariaLabel="Lọc vai trò"/);
     assert.match(usersSrc, /ariaLabel="Lọc trạng thái"/);
+    assert.match(usersSrc, /title="Quản lý người dùng"/);
+    assert.doesNotMatch(usersSrc, /Quản lý người dùng & eKYC/);
   });
 });

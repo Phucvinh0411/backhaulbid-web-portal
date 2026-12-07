@@ -19,7 +19,13 @@ import {
   mapAuction,
   normalizeRequiredTemp,
 } from "./mappers/auctionMapper.js";
-import { mapBackendToShipment } from "./shipperAuctionMapper.js";
+import {
+  computeShipperHistoryKpis,
+  loadShipperAuctionHistoryData,
+  mapBackendToShipment,
+} from "./shipperAuctionMapper.js";
+import { getFleetStatusLabel } from "../lib/statusMeta.js";
+import { getPaginationItemAriaLabel } from "../lib/format.js";
 import {
   getAuctionWeightTons,
   getVehicleCapacityTons,
@@ -31,7 +37,6 @@ import {
   validateVehicleStep1,
   validateVehicleStep2,
 } from "../components/carrier/fleetFormValidation.js";
-import { getPaginationItemAriaLabel } from "../lib/format.js";
 
 const VALID_STEP_1 = {
   goodsName: "Rau củ Đà Lạt cấp đông mát",
@@ -227,5 +232,161 @@ describe("Vietnamese pagination item aria labels", () => {
     assert.equal(getPaginationItemAriaLabel("previous"), "Trang trước");
     assert.equal(getPaginationItemAriaLabel("next"), "Trang tiếp theo");
     assert.equal(getPaginationItemAriaLabel("last"), "Trang cuối");
+  });
+});
+
+describe("shipper bidding history aggregation, status mapping, and fleet EXPIRED label", () => {
+  it("loads all paginated shipper auctions (>20), enriches bid counts/lowest/final prices, maps sealed/awarded/shipping/completed statuses, and skips leaky OPEN sealed prices", async () => {
+    const auctionsPage1 = Array.from({ length: 20 }, (_, idx) => ({
+      id: `auc-${idx + 1}`,
+      title: `Lô ${idx + 1}`,
+      goodsType: "Nông sản",
+      weight: 5,
+      maxPrice: "10000000.00",
+      status: idx === 0 ? "OPEN" : "PENDING",
+      auctionType: idx === 0 ? "SEALED" : "PUBLIC",
+    }));
+    const auctionsPage2 = [
+      {
+        id: "auc-open-pub",
+        title: "Phiên công khai đang mở",
+        goodsType: "Thực phẩm",
+        weight: 4,
+        maxPrice: "10000000.00",
+        status: "OPEN",
+        auctionType: "PUBLIC",
+      },
+      {
+        id: "auc-sealed-wait",
+        title: "Phiên kín chờ chọn người thắng",
+        goodsType: "Thép",
+        weight: 10,
+        maxPrice: "15000000.00",
+        status: "COMPLETED",
+        auctionType: "SEALED",
+        winningBidId: null,
+        awardStatus: null,
+      },
+      {
+        id: "auc-awarded-sign",
+        title: "Phiên đã chốt chờ ký",
+        goodsType: "Gỗ",
+        weight: 8,
+        maxPrice: "8000000.00",
+        status: "COMPLETED",
+        auctionType: "PUBLIC",
+        winningBidId: "bid-win-sign",
+        awardStatus: "AWAITING_CARRIER_SIGNATURE",
+        awardTripId: "trip-sign",
+      },
+      {
+        id: "auc-shipping",
+        title: "Phiên đang vận chuyển",
+        goodsType: "Dược phẩm",
+        weight: 3,
+        maxPrice: "9000000.00",
+        status: "COMPLETED",
+        auctionType: "PUBLIC",
+        winningBidId: "bid-win-ship",
+        awardStatus: "SIGNED",
+        awardTripId: "trip-ship",
+      },
+      {
+        id: "auc-done",
+        title: "Phiên đã giao xong",
+        goodsType: "Gạo",
+        weight: 12,
+        maxPrice: "7000000.00",
+        status: "COMPLETED",
+        auctionType: "PUBLIC",
+        winningBidId: "bid-win-done",
+        awardStatus: "SIGNED",
+        awardTripId: "trip-done",
+      },
+    ];
+
+    const bidsByAuction = {
+      "auc-1": { data: [], pagination: { totalItems: 2 } },
+      "auc-open-pub": {
+        data: [
+          { id: "b1", bidAmount: "9200000.00" },
+          { id: "b2", bidAmount: "8650000.00" },
+        ],
+        pagination: { totalItems: 6 },
+      },
+      "auc-sealed-wait": {
+        data: [
+          { id: "b3", bidAmount: "12600000.00" },
+          { id: "b4", bidAmount: "12900000.00" },
+        ],
+        pagination: { totalItems: 3 },
+      },
+      "auc-awarded-sign": {
+        data: [{ id: "bid-win-sign", bidAmount: "6800000.00" }],
+        pagination: { totalItems: 4 },
+      },
+      "auc-shipping": {
+        data: [{ id: "bid-win-ship", bidAmount: "8300000.00" }],
+        pagination: { totalItems: 3 },
+      },
+      "auc-done": {
+        data: [{ id: "bid-win-done", bidAmount: "5800000.00" }],
+        pagination: { totalItems: 4 },
+      },
+    };
+
+    const trips = [
+      { id: "trip-sign", auctionId: "auc-awarded-sign", status: "WAITING_PICKUP", contractStatus: "DRAFT", agreedPrice: 6800000 },
+      { id: "trip-ship", auctionId: "auc-shipping", status: "IN_TRANSIT", contractStatus: "SIGNED", agreedPrice: 8300000 },
+      { id: "trip-done", auctionId: "auc-done", status: "COMPLETED", contractStatus: "SIGNED", agreedPrice: 5800000 },
+    ];
+
+    const shipments = await loadShipperAuctionHistoryData({
+      listAuctions: async ({ page }) => ({
+        data: page === 1 ? auctionsPage1 : auctionsPage2,
+        pagination: { page, pageSize: 20, totalItems: 25, totalPages: 2 },
+      }),
+      listTrips: async () => trips,
+      listBids: async (id) => bidsByAuction[id] || { data: [], pagination: { totalItems: 0 } },
+    });
+
+    assert.equal(shipments.length, 25);
+
+    const byId = Object.fromEntries(shipments.map((s) => [s.id, s]));
+    assert.equal(byId["auc-1"].bidCount, 2);
+    assert.equal(byId["auc-1"].currentLowestBid, 0);
+
+    assert.equal(byId["auc-open-pub"].status, "active_bids");
+    assert.equal(byId["auc-open-pub"].bidCount, 6);
+    assert.equal(byId["auc-open-pub"].currentLowestBid, 8650000);
+    assert.equal(byId["auc-open-pub"].finalPrice, 0);
+
+    assert.equal(byId["auc-sealed-wait"].status, "awaiting_winner");
+    assert.equal(byId["auc-sealed-wait"].bidCount, 3);
+    assert.equal(byId["auc-sealed-wait"].currentLowestBid, 12600000);
+
+    assert.equal(byId["auc-awarded-sign"].status, "awarded");
+    assert.equal(byId["auc-awarded-sign"].bidCount, 4);
+    assert.equal(byId["auc-awarded-sign"].finalPrice, 6800000);
+    assert.equal(byId["auc-awarded-sign"].tripId, "trip-sign");
+
+    assert.equal(byId["auc-shipping"].status, "shipping");
+    assert.equal(byId["auc-shipping"].tripId, "trip-ship");
+    assert.equal(byId["auc-shipping"].finalPrice, 8300000);
+
+    assert.equal(byId["auc-done"].status, "completed");
+    assert.equal(byId["auc-done"].finalPrice, 5800000);
+
+    const kpis = computeShipperHistoryKpis(shipments);
+    assert.equal(kpis.total, 25);
+    assert.equal(kpis.active, 2);
+    assert.equal(kpis.completed, 1);
+    // Awarded (8M - 6.8M) + Shipping (9M - 8.3M) + Completed (7M - 5.8M) = 1.2M + 0.7M + 1.2M = 3.1M
+    assert.equal(kpis.totalSavings, 3_100_000);
+  });
+
+  it("maps EXPIRED driver and vehicle status to Vietnamese without raw enum leak", () => {
+    assert.equal(getFleetStatusLabel("EXPIRED"), "Hết hạn");
+    assert.equal(getFleetStatusLabel("VERIFIED"), "Đã duyệt");
   });
 });
