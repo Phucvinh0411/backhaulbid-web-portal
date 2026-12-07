@@ -163,3 +163,17 @@ test("ViewModeToggle, TripReviewDialog, and TripActions ProofDialog contain loca
   assert.doesNotMatch(tripActions, /dynamic\(\(\) => import\("\.\/AssignDriverDialog"\)/);
   assert.match(tripActions, /Chưa chọn ảnh nào/);
 });
+
+test("ResponsiveDialog, ConfirmDialog, and DetailDrawer disable restore focus and blur modal focus on close", () => {
+  const root = process.cwd();
+  for (const relPath of [
+    "src/components/ui/ResponsiveDialog.jsx",
+    "src/components/ui/ConfirmDialog.jsx",
+    "src/components/common/DetailDrawer.jsx",
+  ]) {
+    const content = fs.readFileSync(path.join(root, relPath), "utf8");
+    assert.match(content, /disableRestoreFocus/, `${relPath} must set disableRestoreFocus`);
+    assert.match(content, /blurActiveModalElement/, `${relPath} must call blurActiveModalElement`);
+    assert.match(content, /useModalFocusGuard/, `${relPath} must invoke useModalFocusGuard`);
+  }
+});

@@ -1,16 +1,31 @@
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ALLOWED_TIMEZONES = new Set(["GMT+7", "GMT+8", "GMT+0"]);
 const ALLOWED_GATEWAYS = new Set(["sepay", "vnpay", "momo", "bank"]);
+const US_COMMA_GROUPED_NUMBER_PATTERN = /^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/;
 
 function normalizeText(value) {
   return String(value ?? "").trim();
+}
+
+/** Normalizes US comma-grouped numeric setting strings (e.g. "50,000") for numeric inputs and validation. */
+export function normalizeNumericSettingInput(value) {
+  if (value == null) return "";
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? String(value) : "";
+  }
+  const raw = normalizeText(value);
+  if (!raw) return "";
+  if (US_COMMA_GROUPED_NUMBER_PATTERN.test(raw)) {
+    return raw.replace(/,/g, "");
+  }
+  return raw;
 }
 
 function parseValidatedNumber(
   value,
   { integer = false, min = 0, allowZero = false, max = Infinity } = {},
 ) {
-  const raw = normalizeText(value);
+  const raw = normalizeNumericSettingInput(value);
   if (!raw) return { error: "required" };
   const parsed = Number(raw);
   if (!Number.isFinite(parsed)) return { error: "invalid" };

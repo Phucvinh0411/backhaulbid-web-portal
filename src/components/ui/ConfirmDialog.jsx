@@ -7,6 +7,7 @@ import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import Typography from "@mui/material/Typography";
+import { blurActiveModalElement, useModalFocusGuard } from "@/components/tracking/modalFocus";
 
 /**
  * Replaces window.confirm: states what will happen, keeps "Hủy" as the safe default and
@@ -14,19 +15,23 @@ import Typography from "@mui/material/Typography";
  */
 export default function ConfirmDialog({ open, title, message, confirmLabel, tone = "error", onConfirm, onClose }) {
   const [busy, setBusy] = useState(false);
+  useModalFocusGuard(open);
   const close = () => {
-    if (!busy) onClose?.();
+    if (busy) return;
+    blurActiveModalElement();
+    onClose?.();
   };
   const confirm = async () => {
     setBusy(true);
     try {
+      blurActiveModalElement();
       await onConfirm?.();
     } finally {
       setBusy(false);
     }
   };
   return (
-    <Dialog open={open} onClose={close} maxWidth="xs" fullWidth aria-labelledby="confirm-dialog-title" aria-describedby="confirm-dialog-message">
+    <Dialog open={open} onClose={close} disableRestoreFocus maxWidth="xs" fullWidth aria-labelledby="confirm-dialog-title" aria-describedby="confirm-dialog-message">
       <DialogTitle id="confirm-dialog-title">{title}</DialogTitle>
       <DialogContent>
         <Typography id="confirm-dialog-message" variant="body2" sx={{ color: "text.secondary" }}>

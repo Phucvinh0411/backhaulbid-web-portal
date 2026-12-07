@@ -21,7 +21,10 @@ import { getAdminSettings, saveAdminSettings } from "@/services/adminSettingsApi
 import { useGlobalNotification } from "@/components/common/NotificationPopup";
 import { formatMoney } from "@/lib/format";
 import SettingRow from "@/app/admin/settings/SettingRow";
-import { validateAuctionSettings } from "@/app/admin/settings/settingsValidation";
+import {
+  normalizeNumericSettingInput,
+  validateAuctionSettings,
+} from "@/app/admin/settings/settingsValidation";
 
 const INITIAL_VALUES = {
   defaultAuctionTime: "",
@@ -45,11 +48,11 @@ export default function AuctionSettingsPage() {
         if (!active) return;
         const loaded = response.values || {};
         setValues({
-          defaultAuctionTime: loaded.defaultAuctionTime != null ? String(loaded.defaultAuctionTime) : "",
-          minBidIncrement: loaded.minBidIncrement != null ? String(loaded.minBidIncrement) : "",
+          defaultAuctionTime: normalizeNumericSettingInput(loaded.defaultAuctionTime),
+          minBidIncrement: normalizeNumericSettingInput(loaded.minBidIncrement),
           autoExtend: loaded.autoExtend === true,
-          extendDuration: loaded.extendDuration != null ? String(loaded.extendDuration) : "",
-          paymentDeadline: loaded.paymentDeadline != null ? String(loaded.paymentDeadline) : "",
+          extendDuration: normalizeNumericSettingInput(loaded.extendDuration),
+          paymentDeadline: normalizeNumericSettingInput(loaded.paymentDeadline),
         });
       })
       .catch(() => active && notify.error("Không tải được luật đấu giá từ API."))
@@ -224,7 +227,7 @@ export default function AuctionSettingsPage() {
                       Tạo & Khởi chạy phiên
                     </Typography>
                     <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                      {`Chủ hàng đưa ra mức giá trần. Phiên đếm ngược từ ${Number(values.defaultAuctionTime) || 30} phút bắt đầu.`}
+                      {`Chủ hàng đưa ra mức giá trần. Phiên đếm ngược từ ${Number(normalizeNumericSettingInput(values.defaultAuctionTime)) || 30} phút bắt đầu.`}
                     </Typography>
                   </Box>
                 </Box>
@@ -242,7 +245,7 @@ export default function AuctionSettingsPage() {
                       Đấu giá công khai
                     </Typography>
                     <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                      {`Nhà xe đặt giá thấp dần. Giá sau phải thấp hơn giá trước ít nhất ${formatMoney(Number(values.minBidIncrement) || 50000)}.`}
+                      {`Nhà xe đặt giá thấp dần. Giá sau phải thấp hơn giá trước ít nhất ${formatMoney(Number(normalizeNumericSettingInput(values.minBidIncrement)) || 50000)}.`}
                     </Typography>
                   </Box>
                 </Box>
@@ -260,7 +263,7 @@ export default function AuctionSettingsPage() {
                       Gia hạn cuối phiên
                     </Typography>
                     <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                      {`Nếu có lượt đặt giá trong 5 phút cuối, phiên tự động cộng thêm ${Number(values.extendDuration) || 5} phút đếm ngược.`}
+                      {`Nếu có lượt đặt giá trong 5 phút cuối, phiên tự động cộng thêm ${Number(normalizeNumericSettingInput(values.extendDuration)) || 5} phút đếm ngược.`}
                     </Typography>
                   </Box>
                 </Box>
@@ -277,7 +280,7 @@ export default function AuctionSettingsPage() {
                       Khớp lệnh & Thanh toán
                     </Typography>
                     <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                      {`Nhà xe có giá thấp nhất trúng thầu. Chủ hàng thanh toán trong vòng ${Number(values.paymentDeadline) || 24} giờ.`}
+                      {`Nhà xe có giá thấp nhất trúng thầu. Chủ hàng thanh toán trong vòng ${Number(normalizeNumericSettingInput(values.paymentDeadline)) || 24} giờ.`}
                     </Typography>
                   </Box>
                 </Box>

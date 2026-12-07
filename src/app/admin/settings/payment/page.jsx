@@ -24,7 +24,10 @@ import { walletApi } from "@/services/walletApi";
 import { useGlobalNotification } from "@/components/common/NotificationPopup";
 import { formatMoney } from "@/lib/format";
 import SettingRow from "@/app/admin/settings/SettingRow";
-import { validatePaymentSettings } from "@/app/admin/settings/settingsValidation";
+import {
+  normalizeNumericSettingInput,
+  validatePaymentSettings,
+} from "@/app/admin/settings/settingsValidation";
 
 const INITIAL_VALUES = {
   commissionRate: "",
@@ -49,11 +52,11 @@ export default function PaymentSettingsPage() {
         if (!active) return;
         const loaded = response.values || {};
         setValues({
-          commissionRate: loaded.commissionRate != null ? String(loaded.commissionRate) : "",
-          minDepositShipper: loaded.minDepositShipper != null ? String(loaded.minDepositShipper) : "",
-          minDepositCarrier: loaded.minDepositCarrier != null ? String(loaded.minDepositCarrier) : "",
+          commissionRate: normalizeNumericSettingInput(loaded.commissionRate),
+          minDepositShipper: normalizeNumericSettingInput(loaded.minDepositShipper),
+          minDepositCarrier: normalizeNumericSettingInput(loaded.minDepositCarrier),
           paymentGateway: loaded.paymentGateway ?? "",
-          maxWithdrawLimit: loaded.maxWithdrawLimit != null ? String(loaded.maxWithdrawLimit) : "",
+          maxWithdrawLimit: normalizeNumericSettingInput(loaded.maxWithdrawLimit),
         });
       })
       .catch(() => active && notify.error("Không tải được cấu hình thanh toán từ API."))

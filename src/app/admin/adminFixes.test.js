@@ -12,6 +12,7 @@ import {
   getFleetReviewHeading,
 } from "./adminHelpers.js";
 import {
+  normalizeNumericSettingInput,
   validateAuctionSettings,
   validateGeneralSettings,
   validatePaymentSettings,
@@ -183,6 +184,65 @@ describe("admin queue filters, cross-page fetching, and settings validations", (
     assert.ok(invalidPayment.errors.minDepositCarrier);
     assert.ok(invalidPayment.errors.paymentGateway);
     assert.ok(invalidPayment.errors.maxWithdrawLimit);
+  });
+
+  it("normalizes US comma-grouped numeric setting strings while still rejecting decimals and zero/non-numeric inputs", () => {
+    assert.equal(normalizeNumericSettingInput(null), "");
+    assert.equal(normalizeNumericSettingInput(undefined), "");
+    assert.equal(normalizeNumericSettingInput(50000), "50000");
+    assert.equal(normalizeNumericSettingInput(NaN), "");
+    assert.equal(normalizeNumericSettingInput(" 50,000 "), "50000");
+    assert.equal(normalizeNumericSettingInput("1,000,000"), "1000000");
+    assert.equal(normalizeNumericSettingInput("500,000"), "500000");
+    assert.equal(normalizeNumericSettingInput("50,000,000"), "50000000");
+    assert.equal(normalizeNumericSettingInput("50.5"), "50.5");
+    assert.equal(normalizeNumericSettingInput("50,5"), "50,5");
+    assert.equal(normalizeNumericSettingInput("abc"), "abc");
+
+    const commaAuction = validateAuctionSettings({
+      defaultAuctionTime: "30",
+      minBidIncrement: "50,000",
+      autoExtend: true,
+      extendDuration: "5",
+      paymentDeadline: "24",
+    });
+    assert.equal(commaAuction.isValid, true);
+    assert.equal(commaAuction.sanitized.minBidIncrement, "50000");
+
+    const decimalOrZeroAuction = validateAuctionSettings({
+      defaultAuctionTime: "0",
+      minBidIncrement: "50.5",
+      autoExtend: true,
+      extendDuration: "5",
+      paymentDeadline: "24",
+    });
+    assert.equal(decimalOrZeroAuction.isValid, false);
+    assert.ok(decimalOrZeroAuction.errors.defaultAuctionTime);
+    assert.ok(decimalOrZeroAuction.errors.minBidIncrement);
+
+    const commaPayment = validatePaymentSettings({
+      commissionRate: "5",
+      minDepositShipper: "1,000,000",
+      minDepositCarrier: "500,000",
+      paymentGateway: "vnpay",
+      maxWithdrawLimit: "50,000,000",
+    });
+    assert.equal(commaPayment.isValid, true);
+    assert.equal(commaPayment.sanitized.minDepositShipper, "1000000");
+    assert.equal(commaPayment.sanitized.minDepositCarrier, "500000");
+    assert.equal(commaPayment.sanitized.maxWithdrawLimit, "50000000");
+
+    const invalidDecimalOrCommaPayment = validatePaymentSettings({
+      commissionRate: "5",
+      minDepositShipper: "50.5",
+      minDepositCarrier: "50,5",
+      paymentGateway: "vnpay",
+      maxWithdrawLimit: "0",
+    });
+    assert.equal(invalidDecimalOrCommaPayment.isValid, false);
+    assert.ok(invalidDecimalOrCommaPayment.errors.minDepositShipper);
+    assert.ok(invalidDecimalOrCommaPayment.errors.minDepositCarrier);
+    assert.ok(invalidDecimalOrCommaPayment.errors.maxWithdrawLimit);
   });
 
   it("removes technical/informal English phrases and keeps accessible labels across edited admin & stats screens", () => {

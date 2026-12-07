@@ -8,17 +8,20 @@ import IconButton from "@mui/material/IconButton";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { useTheme } from "@mui/material/styles";
 import CloseIcon from "@mui/icons-material/Close";
+import { blurActiveModalElement, useModalFocusGuard } from "@/components/tracking/modalFocus";
 
 /** Dialog that becomes full-screen on phones so forms are not squeezed under the keyboard. */
 export default function ResponsiveDialog({ open, onClose, title, children, actions, maxWidth = "sm", busy = false, titleId = "responsive-dialog-title" }) {
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down("sm"));
+  useModalFocusGuard(open);
   const handleClose = (event, reason) => {
     if (busy) return;
+    blurActiveModalElement();
     onClose?.(event, reason);
   };
   return (
-    <Dialog open={open} onClose={handleClose} fullWidth maxWidth={maxWidth} fullScreen={fullScreen} aria-labelledby={titleId}>
+    <Dialog open={open} onClose={handleClose} disableRestoreFocus fullWidth maxWidth={maxWidth} fullScreen={fullScreen} aria-labelledby={titleId}>
       <DialogTitle
         id={titleId}
         sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 2, borderBottom: "1px solid", borderColor: "divider", py: 1 }}
