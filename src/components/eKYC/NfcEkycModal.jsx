@@ -7,7 +7,9 @@ import { ActionButton } from "@/components/common";
 import { ResponsiveDialog } from "@/components/ui";
 import { apiService } from "@/services/apiService";
 import { getApiErrorMessage } from "@/services/errorMessage";
+import { getRepresentativeVerificationStatus } from "@/services/representativeVerificationApi";
 import VerificationOverview from "./VerificationOverview";
+import { ALREADY_VERIFIED_EKYC_MESSAGE, isRepresentativeVerified } from "./ekycPrecheck";
 
 const PATH = "/api/v1/representative-verifications/sessions";
 const END = ["SUBMITTED", "CANCELLED", "EXPIRED"];
@@ -35,10 +37,16 @@ export default function NfcEkycModal({ open = true, onClose, onComplete }) {
     let live = true;
     let polling = false;
     let current = null;
-    /** Requests a fresh QR pairing session from identity-service. */
+    /** Requests a fresh QR pairing session from identity-service unless already verified. */
     const create = async () => {
       setBusy(true); setError(""); setAlreadyVerified(""); setSession(null); setQr(""); setCode("");
       try {
+        const verification = await getRepresentativeVerificationStatus(QUIET);
+        if (!live) return;
+        if (isRepresentativeVerified(verification)) {
+          setAlreadyVerified(ALREADY_VERIFIED_EKYC_MESSAGE);
+          return;
+        }
         current = await apiService.post(PATH, undefined, QUIET);
         if (!live) { void apiService.post(`${PATH}/${current.sessionId}/cancel`, undefined, QUIET).catch(ignoreCancellationError); return; }
         active.current = current;

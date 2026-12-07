@@ -30,7 +30,8 @@ import { listAuctions } from "@/services/biddingApi";
 import { walletApi } from "@/services/walletApi";
 import { unwrapListData } from "@/services/responseData";
 import { getAdminStatusMeta } from "@/lib/statusMeta";
-import { shortId } from "@/lib/format";
+import { formatMoney, shortId } from "@/lib/format";
+import { buildAccountLabelMap } from "@/app/admin/adminHelpers";
 
 export default function AdminDashboardPage() {
   const [data, setData] = useState({ accounts: [], openAuctions: [], pendingAuctions: [], vehicles: [], drivers: [], walletSummary: null });
@@ -63,14 +64,7 @@ export default function AdminDashboardPage() {
   }, []);
 
   const accountNameById = useMemo(
-    () => new Map(
-      data.accounts
-        .filter((account) => account?.id)
-        .map((account) => [
-          String(account.id),
-          account.companyName || account.fullName || account.phone || `Tài khoản #${shortId(account.id)}`,
-        ]),
-    ),
+    () => buildAccountLabelMap(data.accounts),
     [data.accounts],
   );
 
@@ -79,7 +73,7 @@ export default function AdminDashboardPage() {
       id: vehicle.id,
       type: "Xe",
       subject: vehicle.licensePlate || "Chưa có biển số",
-      owner: (vehicle.carrierId && accountNameById.get(String(vehicle.carrierId)))
+      owner: (vehicle.carrierId && accountNameById[String(vehicle.carrierId)])
         || (vehicle.carrierId ? `Chủ xe #${shortId(vehicle.carrierId)}` : "Chưa cập nhật"),
       status: vehicle.status || vehicle.verificationStatus,
     })),
@@ -93,16 +87,16 @@ export default function AdminDashboardPage() {
     <AdminPageShell>
       <AdminPageHeader
         title="Bảng điều khiển Admin"
-        subtitle="Theo dõi dữ liệu tài khoản, đấu giá và các hồ sơ cần duyệt từ các service thật."
-        breadcrumbs={[{ label: "Admin", path: "/admin" }, { label: "Tổng quan" }]}
+        subtitle="Theo dõi tài khoản, phiên đấu giá và các hồ sơ cần duyệt trên toàn hệ thống."
+        breadcrumbs={[{ label: "Tổng quan", path: "/admin" }, { label: "Bảng điều khiển" }]}
         action={<Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}><AdminSecondaryButton component={Link} href="/admin/statistics">Xem thống kê</AdminSecondaryButton><AdminSecondaryButton component={Link} href="/admin/fleet-verifications">Mở duyệt đội xe</AdminSecondaryButton></Box>}
       />
 
       <Grid container spacing={3}>
-        <Grid item xs={12} md={3}><Stat title="Tổng người dùng" value={data.accounts.length} subtitle="Tài khoản identity service" icon={GroupsOutlinedIcon} tone="primary" /></Grid>
+        <Grid item xs={12} md={3}><Stat title="Tổng người dùng" value={data.accounts.length} subtitle="Tài khoản trên hệ thống" icon={GroupsOutlinedIcon} tone="primary" /></Grid>
         <Grid item xs={12} md={3}><Stat title="Phiên đang mở" value={data.openAuctions.length} subtitle={`${data.pendingAuctions.length} phiên đang chờ mở`} icon={GavelOutlinedIcon} tone="info" /></Grid>
         <Grid item xs={12} md={3}><Stat title="Hồ sơ chờ duyệt" value={reviewRows.length} subtitle={`${data.vehicles.length} xe · ${data.drivers.length} tài xế`} icon={VerifiedUserOutlinedIcon} tone="warning" /></Grid>
-        <Grid item xs={12} md={3}><Stat title="Phí đấu giá" value={formatCurrency(data.walletSummary?.auctionFees)} subtitle={`${data.walletSummary?.successfulTransactions || 0} giao dịch thành công`} icon={AccountBalanceOutlinedIcon} tone="neutral" /></Grid>
+        <Grid item xs={12} md={3}><Stat title="Phí đấu giá" value={formatMoney(data.walletSummary?.auctionFees, "Chưa có")} subtitle={`${data.walletSummary?.successfulTransactions || 0} giao dịch thành công`} icon={AccountBalanceOutlinedIcon} tone="neutral" /></Grid>
       </Grid>
 
       <AdminSectionCard
@@ -116,14 +110,9 @@ export default function AdminDashboardPage() {
         })}</TableBody></Table></TableContainer>}
       </AdminSectionCard>
 
-      <Box className="rounded-xl border border-line bg-surface-sunken p-4"><Typography variant="body2" className="text-ink-muted"><strong>Wallet sandbox:</strong> số liệu lấy từ giao dịch SUCCESS; việc chuyển tiền ra ngân hàng vẫn là quy trình duyệt thủ công.</Typography></Box>
+      <Box className="rounded-xl border border-line bg-surface-sunken p-4"><Typography variant="body2" className="text-ink-muted"><strong>Lưu ý đối soát ví:</strong> Số liệu được tổng hợp từ các giao dịch thành công; việc chuyển tiền rút về ngân hàng vẫn được kiểm tra và duyệt thủ công.</Typography></Box>
     </AdminPageShell>
   );
-}
-
-function formatCurrency(value) {
-  if (value == null) return "Chưa có";
-  return new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 }).format(Number(value) || 0);
 }
 
 function Stat({ title, value, subtitle, icon: Icon, tone }) {

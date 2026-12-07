@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -38,16 +38,20 @@ import {
 } from "@/components/admin/AdminUI";
 import { walletApi } from "@/services/walletApi";
 import { identityApi } from "@/services/identityApi";
-import { getPaginationItemAriaLabel, shortId } from "@/lib/format";
+import { formatMoney, getPaginationItemAriaLabel, shortId } from "@/lib/format";
 import { getApiErrorMessage } from "@/services/errorMessage";
 import { getPageItems, getPageMeta, toWithdrawalApiStatus } from "@/services/responseData";
 import { useGlobalNotification } from "@/components/common/NotificationPopup";
 import WalletDetailDialog, { WalletDetailRow } from "@/components/wallet/WalletDetailDialog";
 import { getSepayOrderStatusMeta } from "@/lib/statusMeta";
 import { useNativeInputSync } from "@/hooks/useNativeInputSync";
+import {
+  buildAccountLabelMap,
+  fetchAllPages,
+  filterAdminWithdrawals,
+} from "@/app/admin/adminHelpers";
 
-const formatCurrency = (amount) =>
-  new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(Number(amount) || 0);
+const formatCurrency = (amount) => formatMoney(amount, "0 ₫");
 
 const formatDate = (dateStr) =>
   dateStr ? new Date(dateStr).toLocaleString("vi-VN") : "---";
@@ -78,6 +82,10 @@ export default function AdminWalletsPage() {
   const [topUpDetail, setTopUpDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [accountLabels, setAccountLabels] = useState({});
+  const [searchDataset, setSearchDataset] = useState({ status: null, items: [] });
+  const searchDatasetRef = useRef({ status: null, items: [] });
+  const requestSeqRef = useRef(0);
+  const hasSearch = Boolean(searchQuery.trim());
 
   useEffect(() => {
     let active = true;
@@ -85,16 +93,7 @@ export default function AdminWalletsPage() {
       .listAdminAccounts()
       .then((accounts) => {
         if (!active || !Array.isArray(accounts)) return;
-        const map = {};
-        for (const account of accounts) {
-          if (!account?.id) continue;
-          const label =
-            account.companyName && account.fullName
-              ? `${account.fullName} · ${account.companyName}`
-              : account.companyName || account.fullName || account.phone;
-          map[String(account.id)] = label || `Tài khoản #${shortId(account.id)}`;
-        }
-        setAccountLabels(map);
+        setAccountLabels(buildAccountLabelMap(accounts));
       })
       .catch(() => {});
     return () => {
@@ -105,19 +104,42 @@ export default function AdminWalletsPage() {
   const formatAccountName = (accountId) =>
     accountId ? accountLabels[String(accountId)] || `Tài khoản #${shortId(accountId)}` : "Chưa cập nhật";
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async ({ forceRefreshSearch = false } = {}) => {
+    const apiStatus = toWithdrawalApiStatus(filterStatus);
+
+    if (hasSearch && !forceRefreshSearch && searchDatasetRef.current.status === filterStatus) {
+      return;
+    }
+
+    const requestSeq = ++requestSeqRef.current;
     setLoading(true);
     try {
-      const apiStatus = toWithdrawalApiStatus(filterStatus);
+      const withdrawalsPromise = hasSearch
+        ? fetchAllPages({
+            firstPage: 1,
+            pageSize: 100,
+            fetchPage: (nextPage, size) =>
+              walletApi.getAdminWithdrawals({
+                status: apiStatus,
+                page: nextPage,
+                pageSize: size,
+              }),
+            extractItems: getPageItems,
+            extractMeta: getPageMeta,
+          })
+        : walletApi.getAdminWithdrawals({
+            status: apiStatus,
+            page: page + 1,
+            pageSize,
+          });
+
       const [summaryRes, withdrawalsRes, topUpsRes] = await Promise.all([
         walletApi.getAdminSummary().catch(() => null),
-        walletApi.getAdminWithdrawals({
-          status: apiStatus,
-          page: page + 1,
-          pageSize,
-        }),
+        withdrawalsPromise,
         walletApi.getAdminTopUps({ page: 1, pageSize: 10 }),
       ]);
+
+      if (requestSeq !== requestSeqRef.current) return;
 
       if (summaryRes) {
         setSummary(summaryRes);
@@ -126,34 +148,52 @@ export default function AdminWalletsPage() {
         }
       }
       if (withdrawalsRes) {
-        const nextTotal = getPageMeta(withdrawalsRes).totalItems;
-        setWithdrawals(getPageItems(withdrawalsRes));
-        setTotalItems(nextTotal);
-        if (apiStatus === "PENDING") setPendingCount(nextTotal);
+        if (hasSearch) {
+          const nextDataset = { status: filterStatus, items: withdrawalsRes.items };
+          searchDatasetRef.current = nextDataset;
+          setSearchDataset(nextDataset);
+          if (apiStatus === "PENDING") setPendingCount(withdrawalsRes.totalItems);
+        } else {
+          searchDatasetRef.current = { status: null, items: [] };
+          setSearchDataset({ status: null, items: [] });
+          const nextTotal = getPageMeta(withdrawalsRes).totalItems;
+          setWithdrawals(getPageItems(withdrawalsRes));
+          setTotalItems(nextTotal);
+          if (apiStatus === "PENDING") setPendingCount(nextTotal);
+        }
       }
       if (topUpsRes) setTopUps(getPageItems(topUpsRes));
     } catch (err) {
-      notify.error(getApiErrorMessage(err, "Không thể tải dữ liệu ví admin."));
+      if (requestSeq === requestSeqRef.current) {
+        notify.error(getApiErrorMessage(err, "Không thể tải dữ liệu ví admin."));
+      }
     } finally {
-      setLoading(false);
+      if (requestSeq === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
-  }, [filterStatus, notify, page, pageSize]);
+  }, [filterStatus, hasSearch, notify, page, pageSize]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
-  const filteredItems = useMemo(() => {
-    if (!searchQuery.trim()) return withdrawals;
-    const q = searchQuery.toLowerCase();
-    return withdrawals.filter(
-      (item) =>
-        (item.accountHolderName && item.accountHolderName.toLowerCase().includes(q)) ||
-        (item.maskedBankAccountNumber && item.maskedBankAccountNumber.toLowerCase().includes(q)) ||
-        (item.bankName && item.bankName.toLowerCase().includes(q)) ||
-        (item.id && item.id.toLowerCase().includes(q))
-    );
-  }, [withdrawals, searchQuery]);
+  const activeSource = useMemo(() => {
+    if (!hasSearch) return withdrawals;
+    return searchDataset.status === filterStatus ? searchDataset.items : [];
+  }, [filterStatus, hasSearch, searchDataset, withdrawals]);
+
+  const filteredItems = useMemo(
+    () => filterAdminWithdrawals(activeSource, searchQuery, accountLabels),
+    [accountLabels, activeSource, searchQuery],
+  );
+
+  const displayedItems = useMemo(
+    () => (hasSearch ? filteredItems.slice(page * pageSize, page * pageSize + pageSize) : filteredItems),
+    [filteredItems, hasSearch, page, pageSize],
+  );
+
+  const effectiveTotalItems = hasSearch ? filteredItems.length : totalItems;
 
   const handleOpenApprove = (item) => {
     setSelectedItem(item);
@@ -170,7 +210,7 @@ export default function AdminWalletsPage() {
       notify.success(`Đã phê duyệt yêu cầu rút tiền ${formatCurrency(selectedItem.amount)} thành công!`);
       setOpenApproveDialog(false);
       setSelectedItem(null);
-      await loadData();
+      await loadData({ forceRefreshSearch: true });
     } catch (err) {
       const msg = getApiErrorMessage(err, "Không thể duyệt yêu cầu rút tiền.");
       setDialogError(msg);
@@ -236,7 +276,7 @@ export default function AdminWalletsPage() {
       notify.success("Đã từ chối yêu cầu rút tiền. Số tiền đã được hoàn lại ví của người dùng.");
       setOpenRejectDialog(false);
       setSelectedItem(null);
-      await loadData();
+      await loadData({ forceRefreshSearch: true });
     } catch (err) {
       const msg = getApiErrorMessage(err, "Không thể từ chối yêu cầu rút tiền.");
       setDialogError(msg);
@@ -265,7 +305,7 @@ export default function AdminWalletsPage() {
       <AdminPageHeader
         title="Quản lý rút tiền ví"
         subtitle="Xét duyệt và quản lý yêu cầu rút tiền về tài khoản ngân hàng của nhà xe và chủ hàng."
-        breadcrumbs={[{ label: "Admin", path: "/admin" }, { label: "Vận hành" }, { label: "Rút tiền ví" }]}
+        breadcrumbs={[{ label: "Tổng quan", path: "/admin" }, { label: "Vận hành" }, { label: "Rút tiền ví" }]}
       />
 
       <Grid container spacing={3} sx={{ mb: 4 }}>
@@ -316,9 +356,12 @@ export default function AdminWalletsPage() {
           </Tabs>
 
           <AdminSearchField
-            placeholder="Tìm theo tên chủ TK, STK, ngân hàng..."
+            placeholder="Tìm chủ TK, doanh nghiệp, STK, ngân hàng..."
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setPage(0);
+            }}
             sx={{ width: { xs: "100%", md: 320 } }}
           />
         </AdminToolbar>
@@ -337,17 +380,26 @@ export default function AdminWalletsPage() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {filteredItems.length === 0 ? (
+              {displayedItems.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={7} align="center" sx={{ py: 6, color: "var(--color-ink-subtle)" }}>
-                    {loading ? "Đang tải dữ liệu yêu cầu rút tiền..." : searchQuery ? "Không tìm thấy yêu cầu phù hợp." : "Không có yêu cầu rút tiền nào trong danh sách."}
+                    {loading ? "Đang tải dữ liệu yêu cầu rút tiền..." : hasSearch ? "Không tìm thấy yêu cầu phù hợp." : "Không có yêu cầu rút tiền nào trong danh sách."}
                   </TableCell>
                 </TableRow>
               ) : (
-                filteredItems.map((item) => (
+                displayedItems.map((item) => (
                   <TableRow key={item.id} hover>
                     <TableCell>{formatDate(item.createdAt)}</TableCell>
-                    <TableCell sx={{ fontWeight: 600, color: "var(--color-ink)" }}>{item.accountHolderName || "---"}</TableCell>
+                    <TableCell>
+                      <Typography variant="body2" sx={{ fontWeight: 600, color: "var(--color-ink)" }}>
+                        {item.accountHolderName || "---"}
+                      </Typography>
+                      {item.accountId && accountLabels[String(item.accountId)] && (
+                        <Typography variant="caption" sx={{ color: "var(--color-ink-muted)", display: "block" }}>
+                          {accountLabels[String(item.accountId)]}
+                        </Typography>
+                      )}
+                    </TableCell>
                     <TableCell>{item.bankName || "---"}</TableCell>
                     <TableCell className="tabular" sx={{ fontWeight: 700, color: "var(--color-brand)" }}>
                       {item.maskedBankAccountNumber || "---"}
@@ -390,7 +442,7 @@ export default function AdminWalletsPage() {
 
         <TablePagination
           component="div"
-          count={totalItems}
+          count={effectiveTotalItems}
           page={page}
           onPageChange={(e, newPage) => setPage(newPage)}
           rowsPerPage={pageSize}

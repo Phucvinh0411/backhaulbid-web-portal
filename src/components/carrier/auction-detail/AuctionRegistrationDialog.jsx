@@ -33,6 +33,12 @@ import {
 } from "@/services/biddingApi";
 import { getApiErrorMessage } from "@/services/errorMessage";
 import { useGlobalNotification } from "@/components/common/NotificationPopup";
+import {
+  formatTonsValue,
+  getAuctionWeightTons,
+  getVehicleRegistrationEligibility,
+  isVehicleVerified,
+} from "./registrationValidation";
 
 const toAmount = (value) => {
   if (typeof value === "number") return value;
@@ -71,9 +77,6 @@ const VEHICLE_STATUS_LABELS = {
   BLOCKED: "Tạm khóa",
 };
 
-const isVehicleVerified = (vehicle) =>
-  (vehicle?.status || vehicle?.verification) === "VERIFIED";
-
 export default function AuctionRegistrationDialog({
   open,
   auction,
@@ -111,8 +114,28 @@ export default function AuctionRegistrationDialog({
     [vehicles],
   );
 
+  const auctionWeightTons = useMemo(
+    () => getAuctionWeightTons(auction),
+    [auction],
+  );
+
+  const eligibleVehicles = useMemo(
+    () =>
+      vehicles.filter(
+        (vehicle) => getVehicleRegistrationEligibility(vehicle, auction).eligible,
+      ),
+    [auction, vehicles],
+  );
+
   const selectedVehicle = vehicles.find(
     (vehicle) => vehicle.id === selectedVehicleId,
+  );
+  const selectedEligibility = useMemo(
+    () =>
+      selectedVehicle
+        ? getVehicleRegistrationEligibility(selectedVehicle, auction)
+        : null,
+    [auction, selectedVehicle],
   );
 
   useEffect(() => {
@@ -126,7 +149,12 @@ export default function AuctionRegistrationDialog({
   }, [auction?.id, open]);
 
   const handleConfirm = async () => {
-    if (!selectedVehicleId || !selectedVehicle || !isVehicleVerified(selectedVehicle) || !acknowledged) return;
+    if (!selectedVehicleId || !selectedVehicle || !selectedEligibility?.eligible || !acknowledged) {
+      if (selectedEligibility?.hasCapacityMismatch && selectedEligibility.reason) {
+        setError(selectedEligibility.reason);
+      }
+      return;
+    }
 
     setSubmitting(true);
     setError("");
@@ -171,13 +199,15 @@ export default function AuctionRegistrationDialog({
     ? "Đang tải phương tiện..."
     : submitting
       ? "Đang xử lý thanh toán..."
-      : !selectedVehicleId
-        ? "Chọn phương tiện để tiếp tục"
-        : !acknowledged
-          ? "Xác nhận cam kết để tiếp tục"
-          : retryRegistrationId
-            ? `Thử lại thanh toán ${formatCurrency(paymentSummary.total)}`
-            : `Xác nhận & thanh toán ${formatCurrency(paymentSummary.total)}`;
+      : verifiedVehicles.length > 0 && eligibleVehicles.length === 0
+        ? "Không có xe đủ tải trọng"
+        : !selectedVehicleId
+          ? "Chọn phương tiện để tiếp tục"
+          : !acknowledged
+            ? "Xác nhận cam kết để tiếp tục"
+            : retryRegistrationId
+              ? `Thử lại thanh toán ${formatCurrency(paymentSummary.total)}`
+              : `Xác nhận & thanh toán ${formatCurrency(paymentSummary.total)}`;
 
   if (!auction) return null;
 
@@ -316,12 +346,19 @@ export default function AuctionRegistrationDialog({
                 </Box>
               </Box>
 
-              <Typography
-                variant="subtitle2"
-                className="!mb-2 !font-bold !text-ink"
-              >
-                Phương tiện thực hiện chuyến hàng
-              </Typography>
+              <Box className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <Typography
+                  variant="subtitle2"
+                  className="!font-bold !text-ink"
+                >
+                  Phương tiện thực hiện chuyến hàng
+                </Typography>
+                {auctionWeightTons !== null && (
+                  <Typography variant="caption" className="!font-semibold !text-ink-muted tabular">
+                    Yêu cầu tối thiểu: {formatTonsValue(auctionWeightTons)} tấn
+                  </Typography>
+                )}
+              </Box>
               {vehiclesError && (
                 <Alert severity="error" className="!mb-3">
                   {vehiclesError}
@@ -333,6 +370,16 @@ export default function AuctionRegistrationDialog({
                   kiểm duyệt xe trong mục Phương tiện trước.
                 </Alert>
               )}
+              {!vehiclesLoading &&
+                !vehiclesError &&
+                verifiedVehicles.length > 0 &&
+                eligibleVehicles.length === 0 && (
+                  <Alert severity="error" role="alert" className="!mb-3">
+                    Không có phương tiện đã xác minh nào đáp ứng khối lượng{" "}
+                    {formatTonsValue(auctionWeightTons)} tấn của lô hàng này. Vui
+                    lòng bổ sung hoặc cập nhật xe có tải trọng phù hợp.
+                  </Alert>
+                )}
               {vehiclesLoading && (
                 <Box className="flex items-center gap-2 rounded-xl border border-line bg-surface-sunken p-4 text-sm text-ink-muted">
                   <CircularProgress size={18} /> Đang tải phương tiện đã xác
@@ -342,27 +389,36 @@ export default function AuctionRegistrationDialog({
               <Box className="space-y-2">
                 {!vehiclesLoading &&
                   vehicles.map((vehicle) => {
-                    const verified = isVehicleVerified(vehicle);
-                    const selected = verified && vehicle.id === selectedVehicleId;
+                    const { verified, hasCapacityMismatch, eligible, reason } =
+                      getVehicleRegistrationEligibility(vehicle, auction);
+                    const selected = eligible && vehicle.id === selectedVehicleId;
                     const statusCode = vehicle.status || vehicle.verification;
                     return (
                       <ButtonBase
                         key={vehicle.id}
-                        disabled={!verified}
-                        onClick={() => verified && setSelectedVehicleId(vehicle.id)}
+                        disabled={!eligible}
+                        onClick={() => {
+                          if (!eligible) return;
+                          setError("");
+                          setSelectedVehicleId(vehicle.id);
+                        }}
                         className="!block !w-full !rounded-xl !text-left"
                         sx={{
                           border: "1px solid",
-                          borderColor: selected ? "var(--color-brand)" : "var(--color-line)",
+                          borderColor: selected
+                            ? "var(--color-brand)"
+                            : hasCapacityMismatch
+                              ? "var(--color-danger)"
+                              : "var(--color-line)",
                           backgroundColor: selected
                             ? "rgba(27, 73, 101, 0.05)"
-                            : verified
+                            : eligible
                               ? "var(--color-surface)"
                               : "var(--color-surface-sunken)",
-                          opacity: verified ? 1 : 0.65,
-                          cursor: verified ? "pointer" : "not-allowed",
+                          opacity: eligible ? 1 : 0.7,
+                          cursor: eligible ? "pointer" : "not-allowed",
                           transition: "all 160ms ease",
-                          "&:hover": verified
+                          "&:hover": eligible
                             ? {
                                 borderColor: "var(--color-brand)",
                                 backgroundColor: "rgba(27, 73, 101, 0.035)",
@@ -389,6 +445,14 @@ export default function AuctionRegistrationDialog({
                             >
                               {vehicle.capacity} · {vehicle.type}
                             </Typography>
+                            {verified && hasCapacityMismatch && reason && (
+                              <Typography
+                                variant="caption"
+                                className="!mt-0.5 !block !font-medium !text-danger"
+                              >
+                                {reason}
+                              </Typography>
+                            )}
                           </Box>
                           {selected ? (
                             <Chip
@@ -402,6 +466,12 @@ export default function AuctionRegistrationDialog({
                               size="small"
                               color={statusCode === "PENDING" ? "warning" : "default"}
                             />
+                          ) : hasCapacityMismatch ? (
+                            <Chip
+                              label="Không đủ tải trọng"
+                              size="small"
+                              color="error"
+                            />
                           ) : null}
                         </Box>
                       </ButtonBase>
@@ -409,7 +479,7 @@ export default function AuctionRegistrationDialog({
                   })}
               </Box>
               {!vehiclesLoading &&
-                verifiedVehicles.length > 0 &&
+                eligibleVehicles.length > 0 &&
                 !selectedVehicleId && (
                   <Typography
                     variant="caption"
@@ -581,11 +651,11 @@ export default function AuctionRegistrationDialog({
                 disabled={
                   !selectedVehicleId ||
                   !selectedVehicle ||
-                  !isVehicleVerified(selectedVehicle) ||
+                  !selectedEligibility?.eligible ||
                   !acknowledged ||
                   submitting ||
                   vehiclesLoading ||
-                  verifiedVehicles.length === 0 ||
+                  eligibleVehicles.length === 0 ||
                   Boolean(vehiclesError)
                 }
                 startIcon={

@@ -39,6 +39,7 @@ import { ADDRESS_UNAVAILABLE_MESSAGE, reverseGeocode }           from "@/utils/g
 import { searchPlacesLikeGrab }     from "@/utils/vietnamPlaces";
 import { useGlobalNotification }    from "@/components/common/NotificationPopup";
 import SyncedDateTimeField          from "@/components/ui/SyncedDateTimeField";
+import { blurActiveElement }        from "./modalFocus";
 
 // ─── Dynamic import Leaflet map để tránh SSR ───
 const RoutePickerMap = dynamic(() => import("./RoutePickerMap"), {
@@ -308,6 +309,7 @@ export default function EmptyRouteDialog({ open, onClose, onSuccess, vehicles = 
 
   const handleClose = () => {
     if (loading) return;
+    blurActiveElement();
     setSelectedVehicle(null);
     setAvailableCapacity("");
     setOriginAddress("");
@@ -459,7 +461,13 @@ export default function EmptyRouteDialog({ open, onClose, onSuccess, vehicles = 
                 }
               }}
               disabled={loading}
-              helperText="Chỉ phương tiện ĐÃ DUYỆT (VERIFIED) mới được khai báo"
+              helperText="Chỉ phương tiện đã duyệt mới được khai báo"
+              SelectProps={{
+                onOpen: blurActiveElement,
+                MenuProps: {
+                  disableRestoreFocus: true,
+                },
+              }}
             >
               {vehicles.length === 0 && (
                 <MenuItem value="" disabled>Chưa có xe nào trong hệ thống</MenuItem>

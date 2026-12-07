@@ -1,7 +1,6 @@
 "use client";
 
 import { useRef, useState } from "react";
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
@@ -15,8 +14,9 @@ import { contractApi } from "@/services/contractApi";
 import { mediaApi } from "@/services/mediaApi";
 import { getApiErrorMessage } from "@/services/errorMessage";
 import { getExecutorJourneySteps, isTripClosed } from "@/lib/statusMeta";
-
-const AssignDriverDialog = dynamic(() => import("./AssignDriverDialog"), { ssr: false });
+import AssignDriverDialog from "./AssignDriverDialog";
+import { canManageTripDriver } from "./trackingPresentation";
+import { blurActiveModalElement, useModalFocusGuard } from "./modalFocus";
 
 const MAX_PROOF_BYTES = 10 * 1024 * 1024;
 
@@ -45,6 +45,19 @@ function ProofDialog({ open, trip, onClose, onDone }) {
   const [error, setError] = useState("");
   const [savedProofUrl, setSavedProofUrl] = useState("");
   const [busy, run] = useSingleFlight();
+  useModalFocusGuard(open);
+
+  const handleClose = () => {
+    if (busy) return;
+    blurActiveModalElement();
+    setFieldError("");
+    setError("");
+    if (!savedProofUrl) {
+      setFile(null);
+      setNote("");
+    }
+    onClose?.();
+  };
 
   const submit = () =>
     run(async () => {
@@ -67,6 +80,11 @@ function ProofDialog({ open, trip, onClose, onDone }) {
           note: note.trim() || undefined,
           evidenceUrl: proofUrl,
         });
+        blurActiveModalElement();
+        setFile(null);
+        setNote("");
+        setFieldError("");
+        setSavedProofUrl("");
         onDone?.("Đã gửi bằng chứng. Chuyến chuyển sang “Đã giao, chờ xác nhận”.");
       } catch (requestError) {
         const base = getApiErrorMessage(requestError, "Chưa hoàn tất.");
@@ -77,13 +95,13 @@ function ProofDialog({ open, trip, onClose, onDone }) {
   return (
     <ResponsiveDialog
       open={open}
-      onClose={onClose}
+      onClose={handleClose}
       busy={busy}
       title="Gửi bằng chứng giao hàng"
       titleId="proof-dialog-title"
       actions={
         <>
-          <Button color="inherit" onClick={onClose} disabled={busy}>
+          <Button color="inherit" onClick={handleClose} disabled={busy}>
             Hủy
           </Button>
           <Button variant="contained" onClick={submit} disabled={busy}>
@@ -97,25 +115,33 @@ function ProofDialog({ open, trip, onClose, onDone }) {
         <Typography variant="body2">Chụp biên bản hoặc hàng tại điểm giao. Chủ hàng xem bằng chứng này trước khi xác nhận hoàn thành chuyến.</Typography>
         {!savedProofUrl && (
           <Box>
-            <input
-              id="proof-file"
-              type="file"
-              accept="image/*"
-              capture="environment"
-              aria-describedby="proof-file-help"
-              onChange={(event) => {
-                const next = event.target.files?.[0] || null;
-                if (next && next.size > MAX_PROOF_BYTES) {
-                  setFieldError("Ảnh tối đa 10 MB.");
-                  setFile(null);
-                  event.target.value = "";
-                  return;
-                }
-                setFieldError("");
-                setFile(next);
-              }}
-              className="min-h-[44px] w-full text-sm file:mr-3 file:min-h-[40px] file:rounded-md file:border file:border-line-strong file:bg-surface file:px-3 file:font-semibold"
-            />
+            <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
+              <Button component="label" variant="outlined" disabled={busy}>
+                {file ? "Chọn ảnh khác" : "Chọn ảnh bằng chứng"}
+                <input
+                  id="proof-file"
+                  hidden
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  aria-describedby="proof-file-help"
+                  onChange={(event) => {
+                    const next = event.target.files?.[0] || null;
+                    if (next && next.size > MAX_PROOF_BYTES) {
+                      setFieldError("Ảnh tối đa 10 MB.");
+                      setFile(null);
+                      event.target.value = "";
+                      return;
+                    }
+                    setFieldError("");
+                    setFile(next);
+                  }}
+                />
+              </Button>
+              <Typography variant="body2" color={file ? "text.primary" : "text.secondary"} sx={{ overflowWrap: "anywhere" }}>
+                {file ? file.name : "Chưa chọn ảnh nào"}
+              </Typography>
+            </Box>
             <FormHelperText id="proof-file-help" error={Boolean(fieldError)}>
               {fieldError || "Ảnh JPG/PNG, tối đa 10 MB."}
             </FormHelperText>
@@ -132,6 +158,15 @@ function IncidentDialog({ open, trip, onClose, onDone }) {
   const [fieldError, setFieldError] = useState("");
   const [error, setError] = useState("");
   const [busy, run] = useSingleFlight();
+  useModalFocusGuard(open);
+
+  const handleClose = () => {
+    if (busy) return;
+    blurActiveModalElement();
+    setFieldError("");
+    setError("");
+    onClose?.();
+  };
 
   const submit = () =>
     run(async () => {
@@ -142,6 +177,7 @@ function IncidentDialog({ open, trip, onClose, onDone }) {
       setError("");
       try {
         await contractApi.addJourneyEvent(trip.id, { eventType: "INCIDENT_REPORTED", note: note.trim() });
+        blurActiveModalElement();
         setNote("");
         onDone?.("Đã ghi nhận sự cố vào hành trình.");
       } catch (requestError) {
@@ -152,14 +188,14 @@ function IncidentDialog({ open, trip, onClose, onDone }) {
   return (
     <ResponsiveDialog
       open={open}
-      onClose={onClose}
+      onClose={handleClose}
       busy={busy}
       maxWidth="xs"
       title="Báo sự cố"
       titleId="incident-dialog-title"
       actions={
         <>
-          <Button color="inherit" onClick={onClose} disabled={busy}>
+          <Button color="inherit" onClick={handleClose} disabled={busy}>
             Hủy
           </Button>
           <Button variant="contained" color="warning" onClick={submit} disabled={busy}>
@@ -200,12 +236,19 @@ export default function TripActions({ trip, role, proofs = [], events = [], onCh
   const [dialog, setDialog] = useState(null);
   const [error, setError] = useState("");
   const [busy, run] = useSingleFlight();
+  const driverChangedRef = useRef(false);
+  useModalFocusGuard(dialog === "accept");
   const closed = isTripClosed(trip.status);
   const recordedEventTypes = new Set((events || []).map((event) => event?.eventType).filter(Boolean));
   const complaintHref = `/${role}/complaints?new=1&tripId=${encodeURIComponent(trip.id)}`;
 
-  const done = async (message) => {
+  const closeDialog = () => {
+    blurActiveModalElement();
     setDialog(null);
+  };
+
+  const done = async (message) => {
+    closeDialog();
     notify.success(message);
     await onChanged?.();
   };
@@ -238,6 +281,7 @@ export default function TripActions({ trip, role, proofs = [], events = [], onCh
   if (role === "carrier" && !closed) {
     const steps = getExecutorJourneySteps(trip.status);
     const waitingContractSignature = Boolean(trip.contractStatus && trip.contractStatus !== "SIGNED");
+    const canManageDriver = canManageTripDriver(trip);
     body = (
       <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
         {trip.status === "WAITING_PICKUP" && !trip.driverId && waitingContractSignature && (
@@ -252,12 +296,12 @@ export default function TripActions({ trip, role, proofs = [], events = [], onCh
             Hợp đồng chưa hoàn tất ký kết (đang chờ ký). Hoàn tất ký hợp đồng trước khi phân công tài xế.
           </Alert>
         )}
-        {trip.status === "WAITING_PICKUP" && !trip.driverId && !waitingContractSignature && (
+        {canManageDriver && !trip.driverId && (
           <Alert severity="warning" action={<Button color="inherit" size="small" onClick={() => setDialog("assign")}>Phân công</Button>}>
             Chuyến chưa có tài xế.
           </Alert>
         )}
-        {trip.status === "WAITING_PICKUP" && trip.driverId && !trip.driverConnected && !waitingContractSignature && (
+        {canManageDriver && trip.driverId && !trip.driverConnected && (
           <Alert severity="info">Chờ tài xế nhập mã nhận chuyến trong app. Nếu mã hết hạn hoặc thất lạc, cấp lại mã.</Alert>
         )}
         {trip.status === "DELIVERED" && <Typography variant="body2">Đã giao. Đang chờ chủ hàng xác nhận để hoàn thành chuyến.</Typography>}
@@ -274,12 +318,12 @@ export default function TripActions({ trip, role, proofs = [], events = [], onCh
               </Button>
             );
           })}
-          {trip.status === "WAITING_PICKUP" && trip.driverId && !waitingContractSignature && (
+          {canManageDriver && trip.driverId && (
             <Button variant="outlined" color="inherit" onClick={() => setDialog("assign")} disabled={busy}>
               Đổi tài xế
             </Button>
           )}
-          {trip.driverId && ["WAITING_PICKUP", "PICKED_UP", "IN_TRANSIT"].includes(trip.status) && !waitingContractSignature && (
+          {canManageDriver && trip.driverId && (
             <Button variant="outlined" color="inherit" onClick={() => setDialog("reissue")} disabled={busy}>
               Cấp lại mã nhận chuyến
             </Button>
@@ -330,23 +374,36 @@ export default function TripActions({ trip, role, proofs = [], events = [], onCh
 
       {role === "carrier" && (
         <>
-          <ProofDialog open={dialog === "proof"} trip={trip} onClose={() => setDialog(null)} onDone={done} />
-          <IncidentDialog open={dialog === "incident"} trip={trip} onClose={() => setDialog(null)} onDone={done} />
-          {dialog === "assign" && <AssignDriverDialog open trip={trip} onClose={() => { setDialog(null); void onChanged?.(); }} />}
-          {dialog === "reissue" && <AssignDriverDialog open mode="reissue" trip={trip} onClose={() => { setDialog(null); void onChanged?.(); }} />}
+          <ProofDialog open={dialog === "proof"} trip={trip} onClose={closeDialog} onDone={done} />
+          <IncidentDialog open={dialog === "incident"} trip={trip} onClose={closeDialog} onDone={done} />
+          <AssignDriverDialog
+            open={dialog === "assign" || dialog === "reissue"}
+            mode={dialog === "reissue" ? "reissue" : "assign"}
+            trip={trip}
+            onAssigned={() => {
+              driverChangedRef.current = true;
+            }}
+            onClose={() => {
+              closeDialog();
+              if (driverChangedRef.current) {
+                driverChangedRef.current = false;
+                void onChanged?.();
+              }
+            }}
+          />
         </>
       )}
       {role === "shipper" && (
         <ResponsiveDialog
           open={dialog === "accept"}
-          onClose={() => setDialog(null)}
+          onClose={closeDialog}
           busy={busy}
           maxWidth="xs"
           title="Xác nhận đã nhận hàng?"
           titleId="accept-delivery-title"
           actions={
             <>
-              <Button color="inherit" onClick={() => setDialog(null)} disabled={busy}>
+              <Button color="inherit" onClick={closeDialog} disabled={busy}>
                 Kiểm tra lại
               </Button>
               <Button variant="contained" onClick={acceptDelivery} disabled={busy}>

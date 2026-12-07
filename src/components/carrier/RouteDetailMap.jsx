@@ -333,7 +333,7 @@ export default function RouteDetailMap({ origin, dest, searchRadius = 50 }) {
             <Popup>
               <div style={{ padding: "4px", minWidth: "180px" }}>
                 <div style={{ fontWeight: 700, color: "#1B4965", fontSize: "13px" }}>
-                  Điểm xe rỗng hàng (A)
+                  Điểm khởi hành xe rỗng (A)
                 </div>
                 <div style={{ color: "var(--color-ink)", fontSize: "12px", marginTop: "4px", fontWeight: 600 }}>
                   {origin.label || "Vị trí khởi hành"}

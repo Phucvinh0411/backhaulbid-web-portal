@@ -212,7 +212,7 @@ export function AdminStatusChip({ label, tone = "neutral", icon }) {
   );
 }
 
-export function AdminSearchField({ value, onChange, placeholder = "Tìm kiếm..." }) {
+export function AdminSearchField({ value, onChange, placeholder = "Tìm kiếm...", sx }) {
   const inputId = useId();
   return (
     <TextField
@@ -229,6 +229,7 @@ export function AdminSearchField({ value, onChange, placeholder = "Tìm kiếm..
           bgcolor: "var(--color-surface)",
           border: "1px solid var(--color-line)",
         },
+        ...sx,
       }}
       InputProps={{
         startAdornment: (
@@ -241,17 +242,25 @@ export function AdminSearchField({ value, onChange, placeholder = "Tìm kiếm..
   );
 }
 
-export function AdminSelectField({ value, onChange, options, minWidth = 160, ariaLabel = "Lọc trạng thái" }) {
+export function AdminSelectField({
+  value,
+  onChange,
+  options,
+  minWidth = 160,
+  ariaLabel = "Lọc trạng thái",
+  name = "adminFilter",
+}) {
   const selectId = useId();
   return (
     <TextField
       id={selectId}
-      name="adminFilter"
+      name={name}
       select
       hiddenLabel
+      title={ariaLabel}
       value={value}
       onChange={onChange}
-      inputProps={{ id: `${selectId}-input`, name: "adminFilter", "aria-label": ariaLabel }}
+      inputProps={{ id: `${selectId}-input`, name, "aria-label": ariaLabel }}
       sx={{
         minWidth: { xs: "100%", sm: minWidth },
         "& .MuiFilledInput-root": {

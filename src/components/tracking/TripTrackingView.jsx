@@ -31,7 +31,10 @@ import {
   computeHeading,
   computeSpeed,
   coordinate,
+  extractRecordedGpsPoints,
   getFreshnessMeta,
+  isHistoricalTripStatus,
+  isTripDelaySuppressed,
   plannedRoute,
   routeProgress,
   routeStatusText,
@@ -39,6 +42,7 @@ import {
   locationTime,
   latestTrackingLocation,
 } from "./trackingPresentation";
+import { blurActiveModalElement, useModalFocusGuard } from "./modalFocus";
 
 const mediaUrl = (url) => toMediaViewUrl(url, GATEWAY_URL);
 
@@ -57,14 +61,17 @@ export default function TripTrackingView({ tripId, role = "shipper", allowLateCa
   const [confirmLateCancel, setConfirmLateCancel] = useState(false);
   const [cancellingLateTrip, setCancellingLateTrip] = useState(false);
   const [lateCancelError, setLateCancelError] = useState("");
+  useModalFocusGuard(confirmLateCancel);
   const traceSegments = useMemo(() => buildGpsSegments(locations), [locations]);
+  const historyPoints = useMemo(() => extractRecordedGpsPoints(locations), [locations]);
   const latestLocation = latestTrackingLocation(tracking, locations);
   const heading = useMemo(() => computeHeading(locations, latestLocation), [locations, latestLocation]);
   const speedKmh = useMemo(() => computeSpeed(locations, latestLocation), [locations, latestLocation]);
   const currentPos = coordinate(latestLocation)
     ? { ...latestLocation, speedKmh, timeLabel: formatDateTime(locationTime(latestLocation)) }
     : null;
-  const freshness = getFreshnessMeta(tracking?.freshness);
+  const historical = isHistoricalTripStatus(trip?.status);
+  const freshness = getFreshnessMeta(tracking?.freshness, trip?.status);
   const latestEvent = buildJourneyTimeline(events)[0];
   const anchors = selectRouteAnchors({ trip, tracking });
   const pickupPoint = anchors.pickup;
@@ -80,10 +87,15 @@ export default function TripTrackingView({ tripId, role = "shipper", allowLateCa
   const routeGeometry = anchors.geometry || (roadRoute?.key === routeKey ? roadRoute.geometry : null);
   const planned = useMemo(() => plannedRoute(pickupPoint, deliveryPoint, routeGeometry), [pickupPoint, deliveryPoint, routeGeometry]);
   const routeKind = planned.kind;
-  const routeNote = routeStatusText(routeKind, anchors.routingStatus || (routeKind === "PENDING" ? "PENDING" : null));
+  const hasGpsTrace = traceSegments.length > 0 || historyPoints.length > 1;
+  const routeNote = routeStatusText(
+    routeKind,
+    anchors.routingStatus || (routeKind === "PENDING" ? "PENDING" : null),
+    { tripStatus: trip?.status, hasGpsTrace },
+  );
   const progress = useMemo(
-    () => routeProgress(planned.points, currentPos, traceSegments, anchors.routeMeta),
-    [planned.points, currentPos, traceSegments, anchors.routeMeta],
+    () => routeProgress(planned.points, currentPos, traceSegments, anchors.routeMeta, locations),
+    [planned.points, currentPos, traceSegments, anchors.routeMeta, locations],
   );
 
   const handleCancelLateTrip = async () => {
@@ -92,6 +104,7 @@ export default function TripTrackingView({ tripId, role = "shipper", allowLateCa
     setLateCancelError("");
     try {
       await contractApi.cancelLateTrip(tripId, { reason: "Chủ hàng hủy do giao trễ hơn 1 giờ" });
+      blurActiveModalElement();
       setConfirmLateCancel(false);
       await loadTracking();
     } catch (cancelError) {
@@ -108,6 +121,8 @@ export default function TripTrackingView({ tripId, role = "shipper", allowLateCa
 
   const statusMeta = getTripStatusMeta(trip.status);
   const completion = getTripCompletionSummary(trip, events);
+  const delaySuppressed = isTripDelaySuppressed(trip);
+  const showActiveDelay = Boolean(trip.expectedDeliveryAt && trip.lateMinutes > 0 && !completion && !delaySuppressed);
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
@@ -127,7 +142,7 @@ export default function TripTrackingView({ tripId, role = "shipper", allowLateCa
         {trip.status === "CANCELLED" ? <Alert severity="error">Chuyến đã hủy{trip.cancellationReason ? `: ${trip.cancellationReason}` : "."}</Alert> : <TripProgress status={trip.status} />}
         {trip.expectedDeliveryAt && <Box sx={{ mt: 2.5, pt: 1.5, borderTop: "1px solid", borderColor: "divider", display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1 }}>
           <Typography variant="body2" className="tabular" sx={{ fontWeight: 600 }}>Hạn giao: {formatDateTime(trip.expectedDeliveryAt)}</Typography>
-          {trip.lateMinutes > 0 && !completion && <StatusBadge size="sm" tone="warning" label={`Trễ ${trip.lateMinutes} phút`} />}
+          {showActiveDelay && <StatusBadge size="sm" tone="warning" label={`Trễ ${trip.lateMinutes} phút`} />}
         </Box>}
       </Panel>
 
@@ -149,13 +164,20 @@ export default function TripTrackingView({ tripId, role = "shipper", allowLateCa
 
       <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 7fr) minmax(0, 5fr)" }, alignItems: "start" }}>
         <Box sx={{ minWidth: 0, display: "grid", gap: 2 }}>
-          <Panel title="Theo dõi vị trí thời gian thực" subtitle={locations.length ? `${locations.length} điểm tọa độ GPS đã ghi nhận` : "Vị trí xe và lộ trình di chuyển trực tiếp"} padded={false} actions={role === "shipper" && trip.status === "WAITING_PICKUP" ? <TripRouteEditor trip={trip} onChanged={loadTracking} /> : null}>
+          <Panel
+            title={historical ? "Lộ trình và vị trí chuyến" : "Theo dõi vị trí thời gian thực"}
+            subtitle={locations.length ? `${locations.length} điểm tọa độ GPS đã ghi nhận` : historical ? "Chưa có tọa độ GPS được ghi nhận" : "Vị trí xe và lộ trình di chuyển trực tiếp"}
+            padded={false}
+            actions={role === "shipper" && trip.status === "WAITING_PICKUP" ? <TripRouteEditor trip={trip} onChanged={loadTracking} /> : null}
+          >
             <Box sx={{ height: { xs: 340, md: 440 } }}>
               <Map
                 tripId={trip.id}
+                tripStatus={trip.status}
                 pickupPoint={pickupPoint}
                 deliveryPoint={deliveryPoint}
                 traceSegments={traceSegments}
+                historyPoints={historyPoints}
                 routePassed={progress.routePassed}
                 routeRemaining={progress.routeRemaining}
                 currentPos={currentPos}
@@ -165,27 +187,34 @@ export default function TripTrackingView({ tripId, role = "shipper", allowLateCa
               />
             </Box>
             <Box sx={{ px: 2, py: 1.25, borderTop: "1px solid", borderColor: "divider", display: "flex", gap: 2, flexWrap: "wrap", alignItems: "center" }}>
-              {(traceSegments.length > 0 || progress.routePassed.length > 1) && (
+              {(traceSegments.length > 0 || progress.routePassed.length > 1) ? (
                 <Box sx={{ display: "flex", gap: 0.75, alignItems: "center" }}>
                   <Box aria-hidden sx={{ width: 22, height: 5, bgcolor: "info.main", borderRadius: 1 }} />
                   <Typography variant="caption" sx={{ fontWeight: 600 }}>Đoạn đường xe đã đi</Typography>
                 </Box>
-              )}
+              ) : historyPoints.length > 0 ? (
+                <Box sx={{ display: "flex", gap: 0.75, alignItems: "center" }}>
+                  <Box aria-hidden sx={{ width: 9, height: 9, bgcolor: "info.main", borderRadius: "50%" }} />
+                  <Typography variant="caption" sx={{ fontWeight: 600 }}>Các điểm GPS đã ghi nhận</Typography>
+                </Box>
+              ) : null}
               {routeKind === "ROAD" && (
                 <Box sx={{ display: "flex", gap: 0.75, alignItems: "center" }}>
                   <Box aria-hidden sx={{ width: 22, height: 0, borderTop: "3px dashed", borderColor: "text.secondary" }} />
-                  <Typography variant="caption">Quãng đường dự kiến còn lại (A → B)</Typography>
+                  <Typography variant="caption">{historical ? "Tuyến đường bộ dự kiến (A → B)" : "Quãng đường dự kiến còn lại (A → B)"}</Typography>
                 </Box>
               )}
               {routeNote && <Typography variant="caption" role="status" sx={{ color: "text.secondary" }}>{routeNote}</Typography>}
             </Box>
             <LiveTrackingCard
+              tripStatus={trip.status}
               freshness={freshness}
               latestLocation={latestLocation}
               progress={progress}
               speedKmh={speedKmh}
               historySampled={historySampled}
               historyTotalPoints={historyTotalPoints}
+              locationCount={locations.length}
             />
           </Panel>
           <Panel title="Lấy và giao hàng">
@@ -202,11 +231,11 @@ export default function TripTrackingView({ tripId, role = "shipper", allowLateCa
 
       {!((role === "shipper" && trip.status === "DELIVERED") || (role === "carrier" && trip.status === "WAITING_PICKUP")) && <TripActions trip={trip} role={role} proofs={proofs} events={events} onChanged={loadTracking} />}
 
-      {trip.expectedDeliveryAt && trip.lateMinutes > 0 && !completion && <Alert severity="warning" action={allowLateCancellation && trip.canCancelForLateDelivery ? <Button color="error" variant="contained" size="small" onClick={() => setConfirmLateCancel(true)}>Hủy chuyến do trễ</Button> : null}>
+      {showActiveDelay && <Alert severity="warning" action={allowLateCancellation && trip.canCancelForLateDelivery ? <Button color="error" variant="contained" size="small" onClick={() => setConfirmLateCancel(true)}>Hủy chuyến do trễ</Button> : null}>
         <Typography variant="body2">{trip.latePolicyEnabled ? "Bồi thường giao trễ được trừ từ tiền đặt trước của chủ xe; điểm uy tín giảm theo bậc." : "Chuyến chưa có tiền đặt trước được giữ nên không áp dụng bồi thường tự động."}</Typography>
       </Alert>}
 
-      {delaySettlements.length > 0 && <Panel title="Xử lý giao trễ"><Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", md: "repeat(3,minmax(0,1fr))" } }}>{delaySettlements.map((settlement) => <Box key={settlement.id} sx={{ p: 1.5, border: "1px solid", borderColor: "divider", borderRadius: 2 }}>
+      {delaySettlements.length > 0 && trip.contractStatus !== "EXPIRED" && <Panel title="Xử lý giao trễ"><Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", md: "repeat(3,minmax(0,1fr))" } }}>{delaySettlements.map((settlement) => <Box key={settlement.id} sx={{ p: 1.5, border: "1px solid", borderColor: "divider", borderRadius: 2 }}>
         <Typography variant="body2" sx={{ fontWeight: 700 }}>Bậc {settlement.tier} · {settlement.cumulativePenaltyPercent}% cọc</Typography><StatusBadge size="sm" tone={settlement.overallStatus === "COMPLETED" ? "success" : "warning"} label={settlement.overallStatus === "COMPLETED" ? "Đã xử lý" : "Đang thử lại"} /><Typography variant="body2" className="tabular" sx={{ mt: 0.5 }}>Bồi thường {formatMoney(settlement.totalCompensationAmount)} · trừ {settlement.pointsDeducted} điểm</Typography>{settlement.lastError && <Typography variant="caption" sx={{ color: "error.main" }}>{settlement.lastError}</Typography>}
       </Box>)}</Box></Panel>}
 
@@ -260,14 +289,24 @@ export default function TripTrackingView({ tripId, role = "shipper", allowLateCa
 
       <ResponsiveDialog
         open={confirmLateCancel}
-        onClose={() => setConfirmLateCancel(false)}
+        onClose={() => {
+          blurActiveModalElement();
+          setConfirmLateCancel(false);
+        }}
         busy={cancellingLateTrip}
         maxWidth="xs"
         title="Hủy chuyến do giao trễ?"
         titleId="late-cancel-title"
         actions={
           <>
-            <Button color="inherit" onClick={() => setConfirmLateCancel(false)} disabled={cancellingLateTrip}>
+            <Button
+              color="inherit"
+              onClick={() => {
+                blurActiveModalElement();
+                setConfirmLateCancel(false);
+              }}
+              disabled={cancellingLateTrip}
+            >
               Giữ chuyến
             </Button>
             <Button variant="contained" color="error" onClick={handleCancelLateTrip} disabled={cancellingLateTrip}>

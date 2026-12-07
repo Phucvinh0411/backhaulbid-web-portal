@@ -21,6 +21,7 @@ import {
   BUSINESS_VERIFICATION_STATUS_PATH,
   businessVerificationLookupPath,
   compareRepresentativeNames,
+  shouldAutoLookupTaxCode,
   validateAuthorizationLetter,
   validateBusinessLicense,
 } from "./businessVerificationApi";
@@ -225,14 +226,16 @@ export default function BusinessVerificationPanel({
 
   useEffect(() => {
     const normalizedTaxCode = taxCode.trim();
-    if (!/^\d{10}(\d{3})?$/.test(normalizedTaxCode)) return;
+    if (!shouldAutoLookupTaxCode({ status: verification.status, taxCode: normalizedTaxCode, lookup })) {
+      return undefined;
+    }
 
     const timer = window.setTimeout(() => {
       lookupTaxCode(normalizedTaxCode, { silent: true });
     }, 600);
 
     return () => window.clearTimeout(timer);
-  }, [lookupTaxCode, taxCode]);
+  }, [lookup, lookupTaxCode, taxCode, verification.status]);
 
   const handleLicenseChange = (event) => {
     const selectedFile = event.target.files?.[0] || null;

@@ -123,7 +123,7 @@ function DomainContent({ role, topic, sources, retry }) {
     <Metrics items={role === "carrier" ? [
       { title: "Phiên đã tham gia", value: formatStatisticCount(data.participations), subtitle: RANGE_LABEL[retry.range], icon: GavelOutlinedIcon },
       { title: "Phiên đã có kết quả", value: formatStatisticCount(data.decidedAuctions), subtitle: "Mẫu số tỷ lệ trúng", icon: GavelOutlinedIcon },
-      { title: "Phiên trúng", value: formatStatisticCount(data.wonAuctions), subtitle: "Có winning bid thuộc tài khoản", icon: GavelOutlinedIcon },
+      { title: "Phiên trúng", value: formatStatisticCount(data.wonAuctions), subtitle: "Phiên có giá trúng của bạn", icon: GavelOutlinedIcon },
       { title: "Tỷ lệ trúng", value: typeof data.winRate === "number" ? `${data.winRate}%` : "—", subtitle: "Chỉ tính phiên đã có kết quả", icon: GavelOutlinedIcon },
     ] : [
       { title: "Tổng số phiên", value: formatStatisticCount(data.total), subtitle: RANGE_LABEL[retry.range], icon: GavelOutlinedIcon },
@@ -132,31 +132,31 @@ function DomainContent({ role, topic, sources, retry }) {
       { title: "Đã hủy", value: formatStatisticCount(data.byStatus?.CANCELLED), subtitle: "Trong kỳ đã chọn", icon: GavelOutlinedIcon },
     ]} />
     <Box sx={{ mt: 2 }}><TrendChart title="Phiên theo thời gian" points={data.series} label="Số phiên" /></Box>
-    <Box sx={{ mt: 2 }}><StatusTable title="Phân rã trạng thái phiên" statuses={data.byStatus} /></Box>
+    <Box sx={{ mt: 2 }}><StatusTable title="Chi tiết theo trạng thái phiên" statuses={data.byStatus} /></Box>
   </>}</SourcePanel>;
 
   if (topic === "trips") return <SourcePanel title="Chuyến vận chuyển" source={sources.trips} retry={retry.trips}>{(data) => <>
     <Metrics items={[
       { title: "Tổng số chuyến", value: formatStatisticCount(data.total), subtitle: RANGE_LABEL[retry.range], icon: LocalShippingOutlinedIcon },
       { title: "Giá trị hợp đồng đã ký", value: formatStatisticCurrency(data.agreedValue), subtitle: "Không đồng nghĩa với tiền đã thanh toán", icon: AccountBalanceWalletOutlinedIcon, tooltip: "Cộng giá thỏa thuận của chuyến có hợp đồng đã ký trong kỳ." },
-      ...(role === "admin" ? [{ title: "Chờ lấy hàng", value: formatStatisticCount(data.byStatus?.WAITING_PICKUP), subtitle: "Snapshot theo trạng thái hiện tại", icon: LocalShippingOutlinedIcon }] : []),
+      ...(role === "admin" ? [{ title: "Chờ lấy hàng", value: formatStatisticCount(data.byStatus?.WAITING_PICKUP), subtitle: "Tại thời điểm hiện tại", icon: LocalShippingOutlinedIcon }] : []),
     ]} />
     <Box sx={{ mt: 2 }}><TrendChart title="Chuyến theo thời gian" points={data.series} label="Số chuyến" /></Box>
-    <Box sx={{ mt: 2 }}><StatusTable title="Phân rã trạng thái chuyến" statuses={data.byStatus} /></Box>
+    <Box sx={{ mt: 2 }}><StatusTable title="Chi tiết theo trạng thái chuyến" statuses={data.byStatus} /></Box>
     {data.contractsByStatus ? <Box sx={{ mt: 2 }}><StatusTable title="Hợp đồng theo trạng thái" statuses={data.contractsByStatus} /></Box> : null}
   </>}</SourcePanel>;
 
   if (topic === "fleet") return <SourcePanel title="Đội xe" source={sources.fleet} retry={retry.fleet}>{(data) => <>
     <Metrics items={role === "admin" ? [
-      { title: "Phương tiện", value: formatStatisticCount(data.vehicleCount), subtitle: "Snapshot hiện tại", icon: DirectionsCarOutlinedIcon },
-      { title: "Tài xế", value: formatStatisticCount(data.driverCount), subtitle: "Snapshot hiện tại", icon: GroupsOutlinedIcon },
+      { title: "Phương tiện", value: formatStatisticCount(data.vehicleCount), subtitle: "Tại thời điểm hiện tại", icon: DirectionsCarOutlinedIcon },
+      { title: "Tài xế", value: formatStatisticCount(data.driverCount), subtitle: "Tại thời điểm hiện tại", icon: GroupsOutlinedIcon },
       { title: "Chủ xe có phương tiện", value: formatStatisticCount(data.carrierCount), subtitle: "Có ít nhất một phương tiện", icon: BusinessOutlinedIcon },
       { title: "Xe chờ duyệt", value: formatStatisticCount(data.vehicleByStatus?.PENDING), subtitle: "Hàng đợi hiện tại", icon: DirectionsCarOutlinedIcon },
     ] : [
       { title: "Phương tiện", value: formatStatisticCount(data.vehicleCount), subtitle: "Toàn bộ đội xe", icon: DirectionsCarOutlinedIcon },
       { title: "Đang hoạt động", value: formatStatisticCount(data.activeVehicleCount), subtitle: "Đã xác minh", icon: DirectionsCarOutlinedIcon },
       { title: "Tài xế", value: formatStatisticCount(data.driverCount), subtitle: `${formatStatisticCount(data.verifiedDriverCount)} đã xác minh`, icon: GroupsOutlinedIcon },
-      { title: "Điểm uy tín", value: formatStatisticCount(data.reputation), subtitle: "Nguồn uy tín fleet service", icon: BusinessOutlinedIcon },
+      { title: "Điểm uy tín", value: formatStatisticCount(data.reputation), subtitle: "Hệ thống đánh giá uy tín nhà xe", icon: BusinessOutlinedIcon },
     ]} />
     {data.vehicleByStatus ? <Box sx={{ mt: 2 }}><StatusTable title="Phương tiện theo trạng thái" statuses={data.vehicleByStatus} labelOverrides={{ PENDING: "Chờ duyệt" }} /></Box> : null}
     {data.driverByStatus ? <Box sx={{ mt: 2 }}><StatusTable title="Tài xế theo trạng thái" statuses={data.driverByStatus} labelOverrides={{ PENDING: "Chờ duyệt" }} /></Box> : null}
@@ -166,9 +166,9 @@ function DomainContent({ role, topic, sources, retry }) {
   if (topic === "accounts") return <SourcePanel title="Tài khoản" source={sources.accounts} retry={retry.accounts}>{(data) => <>
     <Metrics items={[
       { title: "Tài khoản mới", value: formatStatisticCount(data.totalNew), subtitle: RANGE_LABEL[retry.range], icon: GroupsOutlinedIcon },
-      { title: "Chủ hàng hiện tại", value: formatStatisticCount(data.currentByRole?.SHIPPER), subtitle: "Snapshot tổng thể", icon: BusinessOutlinedIcon },
-      { title: "Chủ xe hiện tại", value: formatStatisticCount(data.currentByRole?.CARRIER), subtitle: "Snapshot tổng thể", icon: BusinessOutlinedIcon },
-      { title: "Tài khoản đang hoạt động", value: formatStatisticCount(data.currentByStatus?.ACTIVE), subtitle: "Snapshot tổng thể", icon: GroupsOutlinedIcon },
+      { title: "Chủ hàng hiện tại", value: formatStatisticCount(data.currentByRole?.SHIPPER), subtitle: "Số liệu tổng hợp", icon: BusinessOutlinedIcon },
+      { title: "Chủ xe hiện tại", value: formatStatisticCount(data.currentByRole?.CARRIER), subtitle: "Số liệu tổng hợp", icon: BusinessOutlinedIcon },
+      { title: "Tài khoản đang hoạt động", value: formatStatisticCount(data.currentByStatus?.ACTIVE), subtitle: "Số liệu tổng hợp", icon: GroupsOutlinedIcon },
     ]} />
     <Box sx={{ mt: 2 }}><TrendChart title="Tài khoản mới theo thời gian" points={data.series} label="Tài khoản" /></Box>
     <Box sx={{ mt: 2 }}><StatusTable title="Tài khoản mới theo vai trò" statuses={data.newByRole} /></Box>
@@ -189,15 +189,15 @@ function DomainContent({ role, topic, sources, retry }) {
 
   if (topic === "queues" && role === "admin") return <Grid container spacing={2}>
     <Grid item xs={12} md={6}><SourcePanel title="Xác minh tài khoản" source={sources.accounts} retry={retry.accounts}>{(data) => <Metrics items={[
-      { title: "Doanh nghiệp chờ duyệt", value: formatStatisticCount(data.currentVerificationQueues?.businessPending), subtitle: "Snapshot hiện tại", icon: BusinessOutlinedIcon, href: "/admin/business-verifications" },
+      { title: "Doanh nghiệp chờ duyệt", value: formatStatisticCount(data.currentVerificationQueues?.businessPending), subtitle: "Tại thời điểm hiện tại", icon: BusinessOutlinedIcon, href: "/admin/business-verifications" },
     ]} />}</SourcePanel></Grid>
     <Grid item xs={12} md={6}><SourcePanel title="Duyệt đội xe" source={sources.fleet} retry={retry.fleet}>{(data) => <Metrics items={[
-      { title: "Phương tiện chờ duyệt", value: formatStatisticCount(data.vehicleByStatus?.PENDING), subtitle: "Snapshot hiện tại", icon: DirectionsCarOutlinedIcon, href: "/admin/fleet-verifications" },
-      { title: "Tài xế chờ duyệt", value: formatStatisticCount(data.driverByStatus?.PENDING), subtitle: "Snapshot hiện tại", icon: GroupsOutlinedIcon, href: "/admin/fleet-verifications" },
+      { title: "Phương tiện chờ duyệt", value: formatStatisticCount(data.vehicleByStatus?.PENDING), subtitle: "Tại thời điểm hiện tại", icon: DirectionsCarOutlinedIcon, href: "/admin/fleet-verifications" },
+      { title: "Tài xế chờ duyệt", value: formatStatisticCount(data.driverByStatus?.PENDING), subtitle: "Tại thời điểm hiện tại", icon: GroupsOutlinedIcon, href: "/admin/fleet-verifications" },
     ]} />}</SourcePanel></Grid>
     <Grid item xs={12} md={6}><SourcePanel title="Rút tiền" source={sources.wallet} retry={retry.wallet}>{(data) => <Metrics items={[
-      { title: "Yêu cầu rút tiền chờ xử lý", value: formatStatisticCount(data.withdrawalsByStatus?.PENDING), subtitle: "Snapshot hiện tại", icon: AccountBalanceWalletOutlinedIcon, href: "/admin/wallets" },
-      { title: "Đã duyệt", value: formatStatisticCount(data.withdrawalsByStatus?.APPROVED), subtitle: "Snapshot hiện tại", icon: AccountBalanceWalletOutlinedIcon, href: "/admin/wallets" },
+      { title: "Yêu cầu rút tiền chờ xử lý", value: formatStatisticCount(data.withdrawalsByStatus?.PENDING), subtitle: "Tại thời điểm hiện tại", icon: AccountBalanceWalletOutlinedIcon, href: "/admin/wallets" },
+      { title: "Đã duyệt", value: formatStatisticCount(data.withdrawalsByStatus?.APPROVED), subtitle: "Tại thời điểm hiện tại", icon: AccountBalanceWalletOutlinedIcon, href: "/admin/wallets" },
     ]} />}</SourcePanel></Grid>
     <Grid item xs={12} md={6}><SourcePanel title="Khiếu nại" source={sources.complaints} retry={retry.complaints}>{(data) => <>
       <Metrics items={[{ title: "Khiếu nại cần xử lý", value: formatStatisticCount(data.openCount), subtitle: "Đang chờ hoặc xử lý", icon: GroupsOutlinedIcon, href: "/admin/complaints" }]} />

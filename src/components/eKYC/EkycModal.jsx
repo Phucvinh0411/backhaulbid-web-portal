@@ -2,10 +2,14 @@
 
 import { useEffect, useState } from "react";
 import Alert from "@mui/material/Alert";
+import Box from "@mui/material/Box";
+import Typography from "@mui/material/Typography";
 import { ActionButton } from "@/components/common";
 import { ResponsiveDialog } from "@/components/ui";
 import NfcEkycModal from "./NfcEkycModal";
 import { apiService } from "@/services/apiService";
+import { getRepresentativeVerificationStatus } from "@/services/representativeVerificationApi";
+import { ALREADY_VERIFIED_EKYC_MESSAGE, isRepresentativeVerified } from "./ekycPrecheck";
 
 const NFC_CAPABILITIES_PATH = "/api/v1/representative-verifications/sessions/capabilities";
 
@@ -31,15 +35,26 @@ async function fetchNfcCapability() {
  */
 export default function EkycModal({ open = true, onClose, onComplete }) {
   const [capability, setCapability] = useState("checking");
+  const [verifiedName, setVerifiedName] = useState("");
 
   useEffect(
-    /** Resolves NFC availability while guarding against updates after unmount. */
+    /** Checks current verification status before resolving NFC availability to avoid 409 session errors. */
     function loadNfcCapability() {
+      if (!open) return undefined;
       let mounted = true;
 
-      /** Stores the server's NFC capability or the unavailable state. */
+      /** Resolves whether the account is already verified or NFC capability is available. */
       async function resolveCapability() {
+        setCapability("checking");
+        setVerifiedName("");
         try {
+          const verification = await getRepresentativeVerificationStatus({ skipGlobalNotification: true });
+          if (!mounted) return;
+          if (isRepresentativeVerified(verification)) {
+            setVerifiedName(verification?.fullName || "");
+            setCapability("already-verified");
+            return;
+          }
           const enabled = await fetchNfcCapability();
           if (mounted) setCapability(enabled ? "enabled" : "disabled");
         } catch {
@@ -54,7 +69,7 @@ export default function EkycModal({ open = true, onClose, onComplete }) {
         mounted = false;
       };
     },
-    [],
+    [open],
   );
 
   if (!open) return null;
@@ -63,10 +78,14 @@ export default function EkycModal({ open = true, onClose, onComplete }) {
   }
 
   const message = capability === "checking"
-    ? "Đang kiểm tra khả năng xác thực NFC…"
-    : capability === "disabled"
-      ? "Xác thực NFC hiện chưa được bật trên máy chủ."
-      : "Không thể kết nối để kiểm tra xác thực NFC. Hãy thử tải lại trang.";
+    ? "Đang kiểm tra trạng thái xác thực eKYC…"
+    : capability === "already-verified"
+      ? ALREADY_VERIFIED_EKYC_MESSAGE
+      : capability === "disabled"
+        ? "Xác thực NFC hiện chưa được bật trên máy chủ."
+        : "Không thể kết nối để kiểm tra xác thực NFC. Hãy thử tải lại trang.";
+
+  const severity = capability === "checking" || capability === "already-verified" ? "info" : "error";
 
   return (
     <ResponsiveDialog
@@ -81,9 +100,16 @@ export default function EkycModal({ open = true, onClose, onComplete }) {
         </ActionButton>
       }
     >
-      <Alert severity={capability === "checking" ? "info" : "error"}>
-        {message}
-      </Alert>
+      <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
+        <Alert severity={severity} role={capability === "already-verified" ? "status" : undefined}>
+          {message}
+        </Alert>
+        {capability === "already-verified" && verifiedName && (
+          <Typography variant="body2" color="text.secondary">
+            Người đại diện đã xác thực: <strong>{verifiedName}</strong>
+          </Typography>
+        )}
+      </Box>
     </ResponsiveDialog>
   );
 }

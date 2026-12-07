@@ -15,7 +15,7 @@ const WINDOW_ROWS = [
 ];
 
 /** Expected pickup and delivery time windows. */
-export default function TimeWindowCard({ form, updateForm }) {
+export default function TimeWindowCard({ form, updateForm, fieldErrors = {} }) {
   return (
     <section className="space-y-4 rounded-xl border border-line/80 bg-white p-5 shadow-xs">
       <div className="flex items-center gap-2 border-b border-line pb-3">
@@ -37,6 +37,8 @@ export default function TimeWindowCard({ form, updateForm }) {
               name={field}
               value={form[field]}
               onValueChange={(nextValue) => updateForm(field, nextValue)}
+              error={Boolean(fieldErrors[field])}
+              helperText={fieldErrors[field] || undefined}
             />
           ))}
         </div>

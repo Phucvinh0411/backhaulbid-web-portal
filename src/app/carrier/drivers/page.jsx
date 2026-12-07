@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { ConfirmDialog, EmptyState, ErrorState, ListSkeleton } from "@/components/ui";
@@ -44,6 +45,11 @@ import {
 import { mediaApi } from "@/services/mediaApi";
 import { getApiErrorMessage } from "@/services/errorMessage";
 import { useGlobalNotification } from "@/components/common/NotificationPopup";
+import {
+  validateDriverStep1,
+  validateDriverStep2,
+} from "@/components/carrier/fleetFormValidation";
+import { blurActiveElement } from "@/components/carrier/modalFocus";
 
 export default function DriversPage() {
   const notify = useGlobalNotification();
@@ -63,6 +69,8 @@ export default function DriversPage() {
   const [selectedDriver, setSelectedDriver] = useState(null);
   const [saving, setSaving] = useState(false);
   const [createStep, setCreateStep] = useState(1);
+  const [createError, setCreateError] = useState("");
+  const [createFieldErrors, setCreateFieldErrors] = useState({});
   const [licenseImage, setLicenseImage] = useState(null);
   const [editLicenseImage, setEditLicenseImage] = useState(null);
 
@@ -131,29 +139,38 @@ export default function DriversPage() {
     });
     setLicenseImage(null);
     setCreateStep(1);
+    setCreateError("");
+    setCreateFieldErrors({});
     setError("");
     setOpenModal(true);
   };
-  const handleClose = () => setOpenModal(false);
+  const handleClose = () => {
+    blurActiveElement();
+    setCreateError("");
+    setCreateFieldErrors({});
+    setOpenModal(false);
+  };
 
   const handleCreate = async () => {
     if (createStep < 3) {
-      if (
-        createStep === 1 &&
-        (!form.fullName || !form.phone || !form.licenseNumber)
-      ) {
-        setError("Vui lòng nhập đủ họ tên, số điện thoại và số GPLX.");
+      const check =
+        createStep === 1
+          ? validateDriverStep1(form)
+          : validateDriverStep2(licenseImage);
+      if (!check.valid) {
+        setCreateError(check.errorMessage);
+        setCreateFieldErrors(check.fieldErrors);
+        setError(check.errorMessage);
         return;
       }
-      if (createStep === 2 && !licenseImage) {
-        setError("Vui lòng tải lên ảnh GPLX.");
-        return;
-      }
+      setCreateError("");
+      setCreateFieldErrors({});
       setError("");
       setCreateStep((current) => current + 1);
       return;
     }
     setSaving(true);
+    setCreateError("");
     setError("");
     try {
       let uploadedUrl = form.licenseImageUrl;
@@ -170,18 +187,20 @@ export default function DriversPage() {
         "Khai báo tài xế mới thành công! Hồ sơ đang chờ Admin duyệt.",
       );
     } catch (saveError) {
-      setError(
-        getApiErrorMessage(
-          saveError,
-          "Không thể gửi tài xế để duyệt. Vui lòng kiểm tra hồ sơ rồi thử lại.",
-        ),
+      const message = getApiErrorMessage(
+        saveError,
+        "Không thể gửi tài xế để duyệt. Vui lòng kiểm tra hồ sơ rồi thử lại.",
       );
+      setCreateError(message);
+      setError(message);
     } finally {
       setSaving(false);
     }
   };
 
   const handleCreateBack = () => {
+    setCreateError("");
+    setCreateFieldErrors({});
     setError("");
     setCreateStep((current) => Math.max(1, current - 1));
   };
@@ -194,10 +213,14 @@ export default function DriversPage() {
       !/^image\/(jpeg|png)$|^application\/pdf$/.test(file.type) ||
       file.size > 5 * 1024 * 1024
     ) {
-      setError("Ảnh GPLX chỉ nhận JPG, PNG hoặc PDF, dung lượng tối đa 5MB.");
+      const message = "Ảnh GPLX chỉ nhận JPG, PNG hoặc PDF, dung lượng tối đa 5MB.";
+      setCreateError(message);
+      setError(message);
       return;
     }
     setLicenseImage(file);
+    setCreateError("");
+    setCreateFieldErrors((prev) => ({ ...prev, licenseImage: undefined }));
     setError("");
   };
 
@@ -636,6 +659,11 @@ export default function DriversPage() {
         <DialogContent
           sx={{ pt: 2.5, display: "flex", flexDirection: "column", gap: 2 }}
         >
+          {createError && (
+            <Alert severity="error" role="alert" onClose={() => setCreateError("")}>
+              {createError}
+            </Alert>
+          )}
           {createStep === 1 && (
             <Stack spacing={2} useFlexGap>
               <TextField
@@ -644,10 +672,14 @@ export default function DriversPage() {
                 label="Họ và tên"
                 placeholder="VD: Nguyễn Văn A"
                 required
+                error={Boolean(createFieldErrors.fullName)}
+                helperText={createFieldErrors.fullName || undefined}
                 value={form.fullName}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, fullName: e.target.value }))
-                }
+                onChange={(e) => {
+                  setCreateError("");
+                  setCreateFieldErrors((prev) => ({ ...prev, fullName: undefined }));
+                  setForm((prev) => ({ ...prev, fullName: e.target.value }));
+                }}
               />
               <TextField
                 fullWidth
@@ -655,10 +687,14 @@ export default function DriversPage() {
                 label="Số điện thoại"
                 placeholder="VD: 0901234567"
                 required
+                error={Boolean(createFieldErrors.phone)}
+                helperText={createFieldErrors.phone || undefined}
                 value={form.phone}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, phone: e.target.value }))
-                }
+                onChange={(e) => {
+                  setCreateError("");
+                  setCreateFieldErrors((prev) => ({ ...prev, phone: undefined }));
+                  setForm((prev) => ({ ...prev, phone: e.target.value }));
+                }}
               />
               <TextField
                 fullWidth
@@ -666,13 +702,17 @@ export default function DriversPage() {
                 label="Số giấy phép lái xe"
                 placeholder="VD: 790123456789"
                 required
+                error={Boolean(createFieldErrors.licenseNumber)}
+                helperText={createFieldErrors.licenseNumber || undefined}
                 value={form.licenseNumber}
-                onChange={(e) =>
+                onChange={(e) => {
+                  setCreateError("");
+                  setCreateFieldErrors((prev) => ({ ...prev, licenseNumber: undefined }));
                   setForm((prev) => ({
                     ...prev,
                     licenseNumber: e.target.value,
-                  }))
-                }
+                  }));
+                }}
               />
             </Stack>
           )}
@@ -686,6 +726,9 @@ export default function DriversPage() {
                   cursor: "pointer",
                   borderStyle: "dashed",
                   borderWidth: 2,
+                  borderColor: createFieldErrors.licenseImage
+                    ? "var(--color-danger)"
+                    : undefined,
                   bgcolor: "var(--color-surface-sunken)",
                   transition: "border-color 0.2s",
                   "&:hover": { borderColor: "var(--color-brand)" },
@@ -716,6 +759,14 @@ export default function DriversPage() {
                     <Typography variant="caption" sx={{ color: "var(--color-ink-subtle)" }}>
                       JPG, PNG hoặc PDF, tối đa 5MB
                     </Typography>
+                    {createFieldErrors.licenseImage && (
+                      <Typography
+                        variant="caption"
+                        sx={{ display: "block", color: "var(--color-danger)", fontWeight: 600 }}
+                      >
+                        {createFieldErrors.licenseImage}
+                      </Typography>
+                    )}
                   </Box>
                   <Typography
                     variant="body2"

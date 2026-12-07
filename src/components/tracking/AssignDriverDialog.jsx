@@ -12,6 +12,8 @@ import { ResponsiveDialog } from "@/components/ui";
 import { contractApi } from "@/services/contractApi";
 import { getMyDrivers } from "@/services/fleetApi";
 import { getApiErrorMessage } from "@/services/errorMessage";
+import { canManageTripDriver } from "./trackingPresentation";
+import { blurActiveModalElement, useModalFocusGuard } from "./modalFocus";
 
 const formatExpiry = (value) => new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(value));
 
@@ -32,6 +34,9 @@ export default function AssignDriverDialog({ open, trip, mode = "assign", onClos
   const [qr, setQr] = useState("");
   const [copyNotice, setCopyNotice] = useState("");
   const submittingRef = useRef(false);
+  const currentDriverIdRef = useRef(trip?.driverId || "");
+  currentDriverIdRef.current = trip?.driverId || "";
+  useModalFocusGuard(open);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -53,14 +58,14 @@ export default function AssignDriverDialog({ open, trip, mode = "assign", onClos
         if (!active) return;
         const verified = list.filter((driver) => driver.status === "VERIFIED");
         setDrivers(verified);
-        setDriverId(verified.some((driver) => driver.id === trip?.driverId) ? trip.driverId : "");
+        setDriverId(verified.some((driver) => driver.id === currentDriverIdRef.current) ? currentDriverIdRef.current : "");
         setDriversState("ready");
       })
       .catch(() => active && setDriversState("error"));
     return () => {
       active = false;
     };
-  }, [open, reissue, trip?.driverId]);
+  }, [open, reissue]);
 
   useEffect(() => {
     if (!issued?.code) return undefined;
@@ -75,13 +80,21 @@ export default function AssignDriverDialog({ open, trip, mode = "assign", onClos
 
   // Forget the code when the dialog closes.
   const close = () => {
+    if (submittingRef.current) return;
+    blurActiveModalElement();
     setIssued(null);
     setQr("");
     onClose?.();
   };
 
+  const canManage = !trip || canManageTripDriver(trip);
+
   const submit = async () => {
     if (submittingRef.current) return;
+    if (!canManage) {
+      setError("Chỉ có thể phân công hoặc cấp lại mã trước khi lấy hàng.");
+      return;
+    }
     if (!reissue && !driverId) {
       setFieldError("Chọn tài xế.");
       return;
@@ -121,7 +134,7 @@ export default function AssignDriverDialog({ open, trip, mode = "assign", onClos
             <Button color="inherit" onClick={close} disabled={submitting}>
               Hủy
             </Button>
-            <Button variant="contained" onClick={submit} disabled={submitting || driversState !== "ready"}>
+            <Button variant="contained" onClick={submit} disabled={submitting || !canManage || driversState !== "ready"}>
               {submitting ? "Đang xử lý..." : reissue ? "Cấp mã mới" : "Phân công"}
             </Button>
           </>

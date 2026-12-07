@@ -5,6 +5,7 @@ import Typography from "@mui/material/Typography";
 import { KeyValueList, RouteLine } from "@/components/ui";
 import { AUCTION_TYPE_META, getVehicleTypeLabel } from "@/lib/statusMeta";
 import { formatDateTime, formatMoney, formatTimeWindow, toAmount } from "@/lib/format";
+import { formatRequiredTemp, normalizeRequiredTemp } from "@/services/mappers/auctionMapper";
 
 const FALLBACK = "Chưa cung cấp";
 
@@ -37,7 +38,7 @@ export const normalizeAuctionDetail = (auction = {}) => {
     weight: auction.weight,
     volume: auction.volume,
     goodsValue: auction.goodsValue,
-    requiredTemp: auction.requiredTemp,
+    requiredTemp: normalizeRequiredTemp(auction.requiredTemp),
     vehicleType: getVehicleTypeLabel(auction.vehicleTypeRequired || auction.requiredVehicleType),
     vehicleDims: dims(auction.requiredVehicleDims || auction.vehicleSpecs),
     notes: auction.notes || auction.goodsNotes || (auction.description !== "Không có ghi chú thêm." ? auction.description : null),
@@ -97,7 +98,7 @@ export default function AuctionDetailContent({ auction, footer = null }) {
             { label: "Thể tích", value: detail.volume ? `${detail.volume} m³` : FALLBACK, numeric: true },
             { label: "Loại xe yêu cầu", value: detail.vehicleType || FALLBACK },
             { label: "Kích thước thùng tối thiểu", value: detail.vehicleDims, hidden: !detail.vehicleDims },
-            { label: "Nhiệt độ bảo quản", value: detail.requiredTemp ? `${detail.requiredTemp} °C` : "Không yêu cầu" },
+            { label: "Nhiệt độ bảo quản", value: formatRequiredTemp(detail.requiredTemp) },
             { label: "Giá trị khai báo", value: formatMoney(detail.goodsValue, FALLBACK), numeric: true },
           ]}
         />

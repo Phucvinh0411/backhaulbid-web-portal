@@ -1,6 +1,17 @@
 import { shortId } from "../lib/format.js";
 
 const UUID_REGEX = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const AUCTION_PURPOSE_LABELS = [
+  [/^AUCTION_CREATION_FEE_REFUND\b/i, "Hoàn phí tạo phiên đấu giá"],
+  [/^AUCTION_CREATION_FEE\b/i, "Phí tạo phiên đấu giá"],
+  [/^AUCTION_PARTICIPATION_FEE_REFUND\b/i, "Hoàn phí tham gia phiên đấu giá"],
+  [/^AUCTION_PARTICIPATION_FEE\b/i, "Phí tham gia phiên đấu giá"],
+  [/^(?:AUCTION_DEPOSIT|DEMO_LATE_DELIVERY)\b/i, "Tạm giữ tiền đặt cọc phiên đấu giá"],
+];
+
+function stripHashAndShortId(value) {
+  return shortId(String(value || "").replace(/^#/, "").trim());
+}
 
 export const TRANSACTION_TYPE_LABELS = {
   DEPOSIT: "Nạp tiền vào ví",
@@ -78,7 +89,15 @@ export function formatTransactionTypeLabel(transaction) {
     }
     return "Hoàn trả tiền đặt cọc";
   }
-  if (type === "TRANSFER" && (desc.includes("bồi thường") || ref.includes("delay"))) {
+  if (type === "REFUND") {
+    if (isAuctionCreationFeeContext(transaction)) {
+      return "Hoàn phí tạo phiên đấu giá";
+    }
+    if (ref.includes(":fee:") || desc.includes("auction_participation_fee")) {
+      return "Hoàn phí tham gia phiên đấu giá";
+    }
+  }
+  if (type === "TRANSFER" && (desc.includes("bồi thường") || ref.includes("delay") || ref.startsWith("late:"))) {
     return "Bồi thường giao hàng";
   }
   return TRANSACTION_TYPE_LABELS[type] || (isWithdrawalHoldContext(transaction) ? "Giao dịch rút tiền" : "Giao dịch ví");
@@ -110,9 +129,25 @@ export function formatTransactionReference(referenceCode) {
   if (match) {
     return `Đơn nạp #${shortId(match[1])}`;
   }
-  match = raw.match(/^([^:]+):deposit(?::(?:hold|release|forfeit))?$/i);
+  match = raw.match(/^SEPAY:(.+)$/i);
+  if (match) {
+    return `SePay #${shortId(match[1])}`;
+  }
+  match = raw.match(/^trip:([^:]+):deposit(?::(?:hold|release|forfeit))?$/i) || raw.match(/^late-release:(.+)$/i);
+  if (match) {
+    return `Chuyến #${shortId(match[1])}`;
+  }
+  match = raw.match(/^late:([^:]+):tier:(\d+)(?::credit)?$/i);
+  if (match) {
+    return `Chuyến #${shortId(match[1])} (bậc ${match[2]})`;
+  }
+  match = raw.match(/^([^:]+):deposit(?::.+)?$/i);
   if (match) {
     return `Đặt cọc #${shortId(match[1])}`;
+  }
+  match = raw.match(/^([^:]+):fee:(?:charge|refund)$/i);
+  if (match) {
+    return `Đăng ký #${shortId(match[1])}`;
   }
   if (/^[0-9a-f-]{36}$/i.test(raw)) {
     return `#${shortId(raw)}`;
@@ -126,43 +161,63 @@ export function formatTransactionDescription(transaction) {
   if (!raw) return formatTransactionTypeLabel(transaction);
 
   const auctionMatch =
+    raw.match(/\bfor auction\s+([^\s,]+)/i) ||
     raw.match(/auction_creation_fee.*auction\s+([^\s,]+)/i) ||
     ref.match(/^auction_creation_fee_([^:]+)/i);
 
-  if (/^AUCTION_CREATION_FEE_REFUND/i.test(raw)) {
-    const id = auctionMatch?.[1] || raw.split(/\s+/).pop();
-    return `Hoàn phí tạo phiên đấu giá #${shortId(id)}`;
-  }
-  if (/^AUCTION_CREATION_FEE/i.test(raw)) {
-    const id = auctionMatch?.[1] || raw.split(/\s+/).pop();
-    return `Phí tạo phiên đấu giá #${shortId(id)}`;
+  for (const [pattern, label] of AUCTION_PURPOSE_LABELS) {
+    if (pattern.test(raw)) {
+      const id = auctionMatch?.[1] || raw.split(/\s+/).pop();
+      return `${label} #${stripHashAndShortId(id)}`;
+    }
   }
   if (/^Forfeit auction deposit hold\s+/i.test(raw)) {
     if (auctionMatch?.[1]) {
-      return `Thanh toán phí tạo phiên đấu giá #${shortId(auctionMatch[1])}`;
+      return `Thanh toán phí tạo phiên đấu giá #${stripHashAndShortId(auctionMatch[1])}`;
     }
     const holdId = raw.replace(/^Forfeit auction deposit hold\s+/i, "").trim();
-    return `Khấu trừ khoản tạm giữ #${shortId(holdId)}`;
+    return `Khấu trừ khoản tạm giữ #${stripHashAndShortId(holdId)}`;
+  }
+  if (/^Release remaining trip deposit\s+/i.test(raw)) {
+    const tripId = raw.replace(/^Release remaining trip deposit\s+/i, "").trim();
+    return `Hoàn tiền đặt cọc chuyến #${stripHashAndShortId(tripId)}`;
   }
   if (/^Release auction deposit hold\s+/i.test(raw)) {
     const holdId = raw.replace(/^Release auction deposit hold\s+/i, "").trim();
-    return `Hoàn trả khoản tạm giữ đặt cọc #${shortId(holdId)}`;
+    return `Hoàn trả khoản tạm giữ đặt cọc #${stripHashAndShortId(holdId)}`;
   }
   if (/^Hold for withdrawal request\s+/i.test(raw)) {
     const wdId = raw.replace(/^Hold for withdrawal request\s+/i, "").trim();
-    return `Tạm giữ số dư cho yêu cầu rút tiền #${shortId(wdId)}`;
+    return `Tạm giữ số dư cho yêu cầu rút tiền #${stripHashAndShortId(wdId)}`;
   }
   if (/^Release withdrawal hold\s+/i.test(raw) || /^Reject(?:ed)? withdrawal\s+/i.test(raw)) {
     const wdId = raw.split(/\s+/).pop();
-    return `Hoàn tạm giữ do từ chối yêu cầu rút tiền #${shortId(wdId)}`;
+    return `Hoàn tạm giữ do từ chối yêu cầu rút tiền #${stripHashAndShortId(wdId)}`;
   }
   if (/^Approved manual withdrawal\s+/i.test(raw)) {
     const wdId = raw.replace(/^Approved manual withdrawal\s+/i, "").trim();
-    return `Chi trả yêu cầu rút tiền #${shortId(wdId)}`;
+    return `Chi trả yêu cầu rút tiền #${stripHashAndShortId(wdId)}`;
+  }
+  if (/^SePay\s+top[-\s]?up\s+/i.test(raw)) {
+    const invoice = raw.replace(/^SePay\s+top[-\s]?up\s+#?/i, "").trim();
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(invoice);
+    return `Nạp tiền vào ví qua SePay (${isUuid ? `#${shortId(invoice)}` : invoice})`;
   }
   if (/^Top\s?up/i.test(raw)) {
     const orderId = raw.split(/\s+/).pop();
-    return `Nạp tiền vào ví qua SePay (${/order|sepay/i.test(raw) ? `#${shortId(orderId)}` : shortenUuidsInText(raw)})`;
+    return `Nạp tiền vào ví qua SePay (${/order|sepay/i.test(raw) ? `#${stripHashAndShortId(orderId)}` : shortenUuidsInText(raw)})`;
+  }
+  if (/^Insufficient (?:available )?balance$/i.test(raw)) {
+    return "Giao dịch thất bại do số dư khả dụng không đủ";
+  }
+  if (/^Nap tien khoi tao tai khoan Chu hang Demo$/i.test(raw)) {
+    return "Nạp tiền khởi tạo tài khoản Chủ hàng Demo";
+  }
+  if (/^Nap tien khoi tao tai khoan Nha xe Demo$/i.test(raw)) {
+    return "Nạp tiền khởi tạo tài khoản Nhà xe Demo";
+  }
+  if (auctionMatch?.[1]) {
+    return `${formatTransactionTypeLabel(transaction)} phiên đấu giá #${stripHashAndShortId(auctionMatch[1])}`;
   }
   return shortenUuidsInText(raw);
 }

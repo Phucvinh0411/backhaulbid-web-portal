@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNativeInputSync } from "@/hooks/useNativeInputSync";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
@@ -25,6 +25,7 @@ import {
   AdminTableContainer,
   AdminPageShell,
   AdminPrimaryButton,
+  AdminSearchField,
   AdminSecondaryButton,
   AdminSectionCard,
   AdminSelectField,
@@ -34,6 +35,10 @@ import {
 import { axiosClient } from "@/configs/axiosClient";
 import { getPaginationItemAriaLabel } from "@/lib/format";
 import { BUSINESS_VERIFICATION_PATH } from "@/components/businessVerification/businessVerificationApi";
+import {
+  fetchAllPages,
+  filterBusinessVerifications,
+} from "@/app/admin/adminHelpers";
 
 const STATUS_OPTIONS = [
   { value: "PENDING", label: "Đang chờ duyệt" },
@@ -128,10 +133,15 @@ function EkycEvidenceThumb({ reportId, part, label }) {
 
 export default function AdminBusinessVerificationsPage() {
   const [status, setStatus] = useState("PENDING");
+  const [searchQuery, setSearchQuery] = useState("");
   const [rows, setRows] = useState([]);
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(10);
   const [totalItems, setTotalItems] = useState(0);
+  const [searchDataset, setSearchDataset] = useState({ status: null, items: [] });
+  const searchDatasetRef = useRef({ status: null, items: [] });
+  const requestSeqRef = useRef(0);
+  const hasSearch = Boolean(searchQuery.trim());
   const [selected, setSelected] = useState(null);
   const [rejectionReason, setRejectionReason] = useState("");
   const reasonInputRef = useNativeInputSync(setRejectionReason);
@@ -139,28 +149,79 @@ export default function AdminBusinessVerificationsPage() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
 
-  const loadRows = useCallback(async () => {
+  const loadRows = useCallback(async ({ forceRefreshSearch = false } = {}) => {
+    if (hasSearch && !forceRefreshSearch && searchDatasetRef.current.status === status) {
+      return;
+    }
+
+    const requestSeq = ++requestSeqRef.current;
     setLoading(true);
     setErrorMessage("");
     try {
-      const { data } = await axiosClient.get(BUSINESS_VERIFICATION_PATH, {
-        params: { status, page, pageSize },
-      });
-      setRows(Array.isArray(data?.items) ? data.items : []);
-      setTotalItems(Number(data?.totalItems) || 0);
+      if (hasSearch) {
+        const allResult = await fetchAllPages({
+          firstPage: 0,
+          pageSize: 100,
+          fetchPage: async (nextPage, size) => {
+            const { data } = await axiosClient.get(BUSINESS_VERIFICATION_PATH, {
+              params: { status, page: nextPage, pageSize: size },
+            });
+            return data;
+          },
+          extractItems: (data) => (Array.isArray(data?.items) ? data.items : []),
+          extractMeta: (data) => ({
+            totalItems: Number(data?.totalItems) || 0,
+            totalPages: Number(data?.totalPages) || 1,
+          }),
+        });
+        if (requestSeq !== requestSeqRef.current) return;
+        const nextDataset = { status, items: allResult.items };
+        searchDatasetRef.current = nextDataset;
+        setSearchDataset(nextDataset);
+      } else {
+        searchDatasetRef.current = { status: null, items: [] };
+        setSearchDataset({ status: null, items: [] });
+        const { data } = await axiosClient.get(BUSINESS_VERIFICATION_PATH, {
+          params: { status, page, pageSize },
+        });
+        if (requestSeq !== requestSeqRef.current) return;
+        setRows(Array.isArray(data?.items) ? data.items : []);
+        setTotalItems(Number(data?.totalItems) || 0);
+      }
     } catch (error) {
-      setErrorMessage(
-        error.response?.data?.message ||
-          "Không thể tải danh sách hồ sơ doanh nghiệp."
-      );
+      if (requestSeq === requestSeqRef.current) {
+        setErrorMessage(
+          error.response?.data?.message ||
+            "Không thể tải danh sách hồ sơ doanh nghiệp."
+        );
+      }
     } finally {
-      setLoading(false);
+      if (requestSeq === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
-  }, [page, pageSize, status]);
+  }, [hasSearch, page, pageSize, status]);
 
   useEffect(() => {
     loadRows();
   }, [loadRows]);
+
+  const activeSource = useMemo(() => {
+    if (!hasSearch) return rows;
+    return searchDataset.status === status ? searchDataset.items : [];
+  }, [hasSearch, rows, searchDataset, status]);
+
+  const filteredRows = useMemo(
+    () => filterBusinessVerifications(activeSource, searchQuery),
+    [activeSource, searchQuery],
+  );
+
+  const displayedRows = useMemo(
+    () => (hasSearch ? filteredRows.slice(page * pageSize, page * pageSize + pageSize) : filteredRows),
+    [filteredRows, hasSearch, page, pageSize],
+  );
+
+  const effectiveTotal = hasSearch ? filteredRows.length : totalItems;
 
   const review = async (decision) => {
     if (decision === "REJECT" && !rejectionReason.trim()) {
@@ -180,7 +241,7 @@ export default function AdminBusinessVerificationsPage() {
       );
       setSelected(null);
       setRejectionReason("");
-      await loadRows();
+      await loadRows({ forceRefreshSearch: true });
     } catch (error) {
       setErrorMessage(
         error.response?.data?.message || "Không thể cập nhật kết quả xét duyệt."
@@ -223,7 +284,7 @@ export default function AdminBusinessVerificationsPage() {
         title="Xét duyệt doanh nghiệp"
         subtitle="Đối chiếu thông tin mã số thuế và giấy phép đăng ký kinh doanh."
         breadcrumbs={[
-          { label: "Admin", path: "/admin" },
+          { label: "Tổng quan", path: "/admin" },
           { label: "Xét duyệt doanh nghiệp" },
         ]}
       />
@@ -233,8 +294,16 @@ export default function AdminBusinessVerificationsPage() {
       <AdminSectionCard>
         <AdminToolbar
           title="Hồ sơ xác minh doanh nghiệp"
-          subtitle={`${rows.length} hồ sơ`}
+          subtitle={`${effectiveTotal} hồ sơ`}
         >
+          <AdminSearchField
+            value={searchQuery}
+            onChange={(event) => {
+              setSearchQuery(event.target.value);
+              setPage(0);
+            }}
+            placeholder="Tìm tên doanh nghiệp, email, mã số thuế..."
+          />
           <AdminSelectField
             value={status}
             onChange={(event) => {
@@ -253,10 +322,12 @@ export default function AdminBusinessVerificationsPage() {
           >
             <CircularProgress size={30} />
           </Box>
-        ) : rows.length === 0 ? (
+        ) : displayedRows.length === 0 ? (
           <Box sx={{ p: 6, textAlign: "center" }}>
             <Typography color="text.secondary">
-              Không có hồ sơ phù hợp với trạng thái này.
+              {hasSearch
+                ? "Không tìm thấy hồ sơ doanh nghiệp phù hợp."
+                : "Không có hồ sơ phù hợp với trạng thái này."}
             </Typography>
           </Box>
         ) : (
@@ -274,14 +345,14 @@ export default function AdminBusinessVerificationsPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {rows.map((row) => (
+                {displayedRows.map((row) => (
                   <TableRow key={row.id} hover>
                     <TableCell>
                       <Typography variant="body2" fontWeight={700}>
                         {row.companyName}
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
-                        {row.contactPhone || row.contactEmail || "Không có liên hệ"}
+                        {[row.contactPhone, row.contactEmail].filter(Boolean).join(" · ") || "Không có liên hệ"}
                       </Typography>
                     </TableCell>
                     <TableCell>{row.taxCode}</TableCell>
@@ -325,7 +396,7 @@ export default function AdminBusinessVerificationsPage() {
             </AdminTableContainer>
             <TablePagination
               component="div"
-              count={totalItems}
+              count={effectiveTotal}
               page={page}
               rowsPerPage={pageSize}
               rowsPerPageOptions={[10, 20, 50]}

@@ -11,12 +11,16 @@ export default function EkycPage() {
 
   /** Returns to the page that opened the standalone verification route. */
   function returnToPreviousPage() {
-    router.back();
+    if (typeof window !== "undefined" && window.history.length > 1) {
+      router.back();
+    } else {
+      router.push("/");
+    }
   }
 
   function handleComplete() {
     notifyAccountVerificationUpdated();
-    router.back();
+    returnToPreviousPage();
   }
 
   return (

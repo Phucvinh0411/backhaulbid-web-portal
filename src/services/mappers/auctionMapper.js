@@ -24,6 +24,21 @@ function mapLocation(location) {
   };
 }
 
+export function normalizeRequiredTemp(value) {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  const trimmed = String(value).trim();
+  return trimmed || null;
+}
+
+export function formatRequiredTemp(value) {
+  const normalized = normalizeRequiredTemp(value);
+  if (normalized === null) return "Không yêu cầu";
+  const text = String(normalized);
+  if (/°|\bđộ\s*c\b/i.test(text)) return text;
+  return `${text} °C`;
+}
+
 export function mapAwardProgress(raw) {
   if (!raw || typeof raw !== "object") return null;
   return {
@@ -58,7 +73,7 @@ export function mapAuction(response) {
     volume: toNullableNumber(raw.volume),
     goodsValue: toNullableNumber(raw.goodsValue),
     vehicleTypeRequired: raw.vehicleTypeRequired ?? null,
-    requiredTemp: toNullableNumber(raw.requiredTemp),
+    requiredTemp: normalizeRequiredTemp(raw.requiredTemp),
     vehicleSpecs,
     requiredVehicleDims: raw.requiredVehicleDims ?? vehicleSpecs,
     origin: raw.origin ?? pickupLocation?.province ?? "",

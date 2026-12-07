@@ -48,6 +48,24 @@ import { formatContractCode } from "@/lib/format";
 
 const AUCTION_LOCK_REASON = "Hoàn tất xác thực eKYC và doanh nghiệp để tạo phiên đấu giá";
 
+const SPEND_PERIOD_META = {
+  week: {
+    title: "Chi tiêu tuần này",
+    subtitle: "Trong 7 ngày gần đây",
+    tooltip: "Tổng cước phí vận chuyển đã thanh toán và dự kiến chi trong tuần",
+  },
+  month: {
+    title: "Chi tiêu tháng này",
+    subtitle: "Trong tháng hiện tại",
+    tooltip: "Tổng cước phí vận chuyển đã thanh toán và dự kiến chi trong tháng",
+  },
+  year: {
+    title: "Chi tiêu năm nay",
+    subtitle: "Trong năm hiện tại",
+    tooltip: "Tổng cước phí vận chuyển đã thanh toán và dự kiến chi trong năm",
+  },
+};
+
 const formatCurrency = (value) => {
   return new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(value);
 };
@@ -87,6 +105,7 @@ export default function DashboardScreen() {
   const verificationLocked = !verification.loading && !verification.fullyVerified;
 
   const { data, loading, error } = useShipperDashboard(timeFilter);
+  const spendMeta = SPEND_PERIOD_META[timeFilter] || SPEND_PERIOD_META.month;
 
   const handleTimeChange = (event, newTime) => {
     if (newTime !== null) {
@@ -152,12 +171,12 @@ export default function DashboardScreen() {
           </Grid>
           <Grid item xs={12} sm={6} md={3}>
             <StatCard
-              title="Chi tiêu tháng này"
+              title={spendMeta.title}
               value={formatShortCurrency(data.monthlySpend)}
-              subtitle="So với tháng trước"
+              subtitle={spendMeta.subtitle}
               icon={AccountBalanceWalletIcon}
               color={tokens.info}
-              tooltipInfo="Tổng cước phí vận chuyển đã thanh toán & dự kiến chi trong tháng"
+              tooltipInfo={spendMeta.tooltip}
             />
           </Grid>
           <Grid item xs={12} sm={6} md={3}>

@@ -69,8 +69,8 @@ export default function NotificationSettingsPage() {
           title="Cấu hình thông báo"
           subtitle="Tùy chỉnh các kênh gửi tin nhắn (SMS, Email, Web Push) tự động toàn diện trên hệ thống."
           breadcrumbs={[
-            { label: "Admin", path: "/admin" },
-            { label: "Cài đặt" },
+            { label: "Tổng quan", path: "/admin" },
+            { label: "Cài đặt", path: "/admin/settings" },
             { label: "Cấu hình thông báo" },
           ]}
           action={
@@ -110,7 +110,14 @@ export default function NotificationSettingsPage() {
                       </Typography>
                     </Box>
                   </Box>
-                  <Switch checked={sms === true} onChange={(e) => setSms(e.target.checked)} name="smsNotifications" color="primary" disabled={loading} />
+                  <Switch
+                    checked={sms === true}
+                    onChange={(e) => setSms(e.target.checked)}
+                    name="smsNotifications"
+                    inputProps={{ "aria-label": "Bật hoặc tắt thông báo SMS" }}
+                    color="primary"
+                    disabled={loading}
+                  />
                 </Box>
 
                 {/* Email Channel */}
@@ -136,7 +143,14 @@ export default function NotificationSettingsPage() {
                       </Typography>
                     </Box>
                   </Box>
-                  <Switch checked={email === true} onChange={(e) => setEmail(e.target.checked)} name="emailNotifications" color="primary" disabled={loading} />
+                  <Switch
+                    checked={email === true}
+                    onChange={(e) => setEmail(e.target.checked)}
+                    name="emailNotifications"
+                    inputProps={{ "aria-label": "Bật hoặc tắt thông báo Email" }}
+                    color="primary"
+                    disabled={loading}
+                  />
                 </Box>
 
                 {/* Web Push Notification */}
@@ -162,7 +176,14 @@ export default function NotificationSettingsPage() {
                       </Typography>
                     </Box>
                   </Box>
-                  <Switch checked={push === true} onChange={(e) => setPush(e.target.checked)} name="pushNotifications" color="primary" disabled={loading} />
+                  <Switch
+                    checked={push === true}
+                    onChange={(e) => setPush(e.target.checked)}
+                    name="pushNotifications"
+                    inputProps={{ "aria-label": "Bật hoặc tắt thông báo đẩy Web Push" }}
+                    color="primary"
+                    disabled={loading}
+                  />
                 </Box>
 
               </Box>

@@ -62,7 +62,7 @@ export default function AddressBookModal({ open, onClose, onSelectAddress, targe
           <div>
             <span className="font-bold text-ink text-base block">Sổ địa chỉ đã lưu</span>
             <span className="text-[0.75rem] text-ink-muted font-normal block">
-              Chọn nhanh cho {targetType === "FROM" ? "Điểm nhận (Point A)" : "Điểm giao (Point B)"}
+              Chọn nhanh cho {targetType === "FROM" ? "điểm nhận hàng (A)" : "điểm giao hàng (B)"}
             </span>
           </div>
         </div>

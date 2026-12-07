@@ -4,7 +4,7 @@ export const ROUTE_POINTS = {
   FROM: {
     target: "FROM",
     badge: "A",
-    title: "Điểm Nhận Hàng (Pickup)",
+    title: "Điểm nhận hàng",
     subtitle: "Nơi nhà xe đến bốc hàng lên",
     placeField: "fromPlace",
     contactNameField: "fromContactName",
@@ -25,7 +25,7 @@ export const ROUTE_POINTS = {
   TO: {
     target: "TO",
     badge: "B",
-    title: "Điểm Giao Hàng (Delivery)",
+    title: "Điểm giao hàng",
     subtitle: "Nơi nhà xe dỡ hàng bàn giao",
     placeField: "toPlace",
     contactNameField: "toContactName",

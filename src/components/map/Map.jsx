@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MapContainer, TileLayer, Marker, Popup, Polyline, Tooltip, useMap } from "react-leaflet";
+import { CircleMarker, MapContainer, TileLayer, Marker, Popup, Polyline, Tooltip, useMap } from "react-leaflet";
 import Button from "@mui/material/Button";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
@@ -9,7 +9,7 @@ import MyLocationIcon from "@mui/icons-material/MyLocation";
 import CropFreeIcon from "@mui/icons-material/CropFree";
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
-import { coordinate, plannedRoute, routeBounds, locationSourceLabel } from "../tracking/trackingPresentation";
+import { coordinate, isHistoricalTripStatus, plannedRoute, routeBounds, locationSourceLabel } from "../tracking/trackingPresentation";
 import { tokens } from "@/theme/theme";
 
 const DEFAULT_CENTER = [16.0471, 108.2068];
@@ -19,17 +19,21 @@ const pin = (text, color, vehicle = false) => L.divIcon({
   iconSize: vehicle ? [40, 40] : [30, 30], iconAnchor: vehicle ? [20, 20] : [15, 15],
 });
 
-function createVehicleRadarPin(heading) {
+function createVehiclePin(heading, historical = false) {
   const hasHeading = heading != null && Number.isFinite(Number(heading));
   const rotationStyle = hasHeading ? `transform:rotate(${Number(heading)}deg);transition:transform 0.35s ease-out;` : "";
   const innerGlyph = hasHeading
     ? `<span style="width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:13px solid white;transform:translateY(-1px);"></span>`
     : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>`;
+  const bg = historical ? tokens.brand : tokens.info;
+  const pulse = historical
+    ? ""
+    : `<span style="position:absolute;inset:0;border-radius:50%;background:${bg};opacity:0.35;animation:radarPulse 2s cubic-bezier(0,0.2,0.8,1) infinite;"></span>`;
   return L.divIcon({
     className: "trip-map-vehicle-radar",
     html: `<div style="position:relative;width:48px;height:48px;display:grid;place-items:center;">
-      <span style="position:absolute;inset:0;border-radius:50%;background:#0284c7;opacity:0.35;animation:radarPulse 2s cubic-bezier(0,0.2,0.8,1) infinite;"></span>
-      <span style="position:relative;display:grid;place-items:center;width:36px;height:36px;background:#0284c7;border:3px solid white;border-radius:50%;box-shadow:0 2px 10px rgba(2,132,199,0.5);${rotationStyle}">${innerGlyph}</span>
+      ${pulse}
+      <span style="position:relative;display:grid;place-items:center;width:36px;height:36px;background:${bg};border:3px solid white;border-radius:50%;box-shadow:0 2px 10px rgba(15,30,46,0.35);${rotationStyle}">${innerGlyph}</span>
     </div>`,
     iconSize: [48, 48],
     iconAnchor: [24, 24],
@@ -42,12 +46,12 @@ const icons = {
   manual: pin("VT", tokens.inkMuted, true),
 };
 
-function AnimatedVehicleMarker({ position, currentPos, heading }) {
+function AnimatedVehicleMarker({ position, currentPos, heading, historical = false }) {
   const markerRef = useRef(null);
   const initialPosRef = useRef(position);
   const icon = useMemo(
-    () => (currentPos?.source === "MANUAL" ? icons.manual : createVehicleRadarPin(heading)),
-    [currentPos?.source, heading],
+    () => (currentPos?.source === "MANUAL" ? icons.manual : createVehiclePin(heading, historical)),
+    [currentPos?.source, heading, historical],
   );
 
   useEffect(() => {
@@ -177,12 +181,14 @@ function MapControls({ points, fitKey, routeKey, currentPoint, following, onTogg
   </Box>;
 }
 
-/** Warehouse pins, traveled GPS trace, remaining road route, and animated live vehicle marker. */
+/** Warehouse pins, traveled GPS trace, remaining road route, and vehicle marker. */
 export default function Map({
   tripId = "",
+  tripStatus = "",
   pickupPoint,
   deliveryPoint,
   traceSegments = [],
+  historyPoints = [],
   routePassed = [],
   routeRemaining = [],
   currentPos = null,
@@ -191,29 +197,41 @@ export default function Map({
   emptyHint = "",
 }) {
   const [following, setFollowing] = useState(false);
+  const historical = isHistoricalTripStatus(tripStatus);
   const pickup = coordinate(pickupPoint), delivery = coordinate(deliveryPoint), current = coordinate(currentPos);
   const route = plannedRoute(pickupPoint, deliveryPoint, routeGeometry);
   const remainingPoints = routeRemaining.length > 1 ? routeRemaining : route.points;
   const hasGpsSegments = traceSegments.some((seg) => seg.length > 1);
   // Anchors and the planned route decide the view; a far vehicle outlier is reached with its own button.
-  const bounds = routeBounds({ pickup, delivery, road: route.points, fallback: [current, ...traceSegments.flat()] });
+  const bounds = routeBounds({ pickup, delivery, road: route.points, fallback: [current, ...traceSegments.flat(), ...historyPoints] });
   const boundsKey = JSON.stringify(bounds);
   // Stable bounds keep live refresh from resetting the user's map position.
   const points = useMemo(() => JSON.parse(boundsKey), [boundsKey]);
   const hasRoute = pickup || delivery;
+  const showModePill = Boolean(current || hasGpsSegments || historyPoints.length > 0);
   return <Box sx={{ position: "relative", height: "100%", width: "100%", minHeight: 280, zIndex: 1 }}>
-    <style>{`
-      @keyframes radarPulse {
-        0% { transform: scale(0.6); opacity: 0.85; }
-        50% { opacity: 0.45; }
-        100% { transform: scale(2.2); opacity: 0; }
-      }
-    `}</style>
-    {current && (
+    {!historical && (
+      <style>{`
+        @keyframes radarPulse {
+          0% { transform: scale(0.6); opacity: 0.85; }
+          50% { opacity: 0.45; }
+          100% { transform: scale(2.2); opacity: 0; }
+        }
+      `}</style>
+    )}
+    {showModePill && (
       <Box sx={{ position: "absolute", left: 12, top: 12, zIndex: 1000, bgcolor: "background.paper", px: 1.5, py: 0.75, borderRadius: 2, border: "1px solid", borderColor: "divider", boxShadow: "0 2px 10px rgba(0,0,0,0.1)", display: "flex", alignItems: "center", gap: 1 }}>
-        <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: "success.main", boxShadow: "0 0 0 3px rgba(34,197,94,0.3)" }} />
+        <Box
+          sx={{
+            width: 8,
+            height: 8,
+            borderRadius: "50%",
+            bgcolor: historical ? "text.disabled" : "success.main",
+            boxShadow: historical ? "none" : "0 0 0 3px rgba(14,124,58,0.25)",
+          }}
+        />
         <Typography variant="caption" sx={{ fontWeight: 700, color: "text.primary" }}>
-          Theo dõi trực tiếp (Realtime)
+          {historical ? "Lộ trình lịch sử" : "Theo dõi trực tiếp (Realtime)"}
         </Typography>
       </Box>
     )}
@@ -221,9 +239,13 @@ export default function Map({
       <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
       <MapControls points={points} currentPoint={current} following={following} onToggleFollow={setFollowing} fitKey={`${tripId}:${JSON.stringify([pickup, delivery])}`} routeKey={`${route.kind}:${route.points.length}`} />
       {/* Remaining road route: dashed slate line on a white casing */}
-      {route.kind === "ROAD" && remainingPoints.length > 1 && <>
+      {!historical && route.kind === "ROAD" && remainingPoints.length > 1 && <>
         <Polyline positions={remainingPoints} pathOptions={{ color: tokens.surface, weight: 8, opacity: 0.9 }} interactive={false} />
         <Polyline positions={remainingPoints} pathOptions={{ color: tokens.inkMuted, weight: 4, opacity: 0.75, dashArray: "8 8" }}><Popup>Quãng đường dự kiến còn lại</Popup></Polyline>
+      </>}
+      {historical && route.kind === "ROAD" && route.points.length > 1 && <>
+        <Polyline positions={route.points} pathOptions={{ color: tokens.surface, weight: 8, opacity: 0.9 }} interactive={false} />
+        <Polyline positions={route.points} pathOptions={{ color: tokens.inkMuted, weight: 4, opacity: 0.65, dashArray: "8 8" }}><Popup>Tuyến đường bộ dự kiến</Popup></Polyline>
       </>}
       {/* Traveled route along road when GPS history is sparse, or actual GPS segments */}
       {!hasGpsSegments && routePassed.length > 1 && <>
@@ -235,9 +257,19 @@ export default function Map({
           <Popup>Đoạn đường xe đã đi qua (GPS)</Popup>
         </Polyline>
       ))}
+      {!hasGpsSegments && historyPoints.map((point, index) => (
+        <CircleMarker
+          key={`gps-point-${index}`}
+          center={point}
+          radius={4}
+          pathOptions={{ color: tokens.surface, weight: 1.5, fillColor: tokens.info, fillOpacity: 0.9 }}
+        >
+          <Popup>Điểm GPS đã ghi nhận #{index + 1}</Popup>
+        </CircleMarker>
+      ))}
       {pickup && <Marker position={pickup} icon={icons.pickup}><Tooltip direction="top" offset={[0, -16]}>A · Lấy hàng</Tooltip><Popup><strong>A · Lấy hàng</strong><br />{pickupPoint?.label || pickupPoint?.address}</Popup></Marker>}
       {delivery && <Marker position={delivery} icon={icons.delivery}><Tooltip direction="top" offset={[0, -16]}>B · Giao hàng</Tooltip><Popup><strong>B · Giao hàng</strong><br />{deliveryPoint?.label || deliveryPoint?.address}</Popup></Marker>}
-      {current && <AnimatedVehicleMarker position={current} currentPos={currentPos} heading={heading} />}
+      {current && <AnimatedVehicleMarker position={current} currentPos={currentPos} heading={heading} historical={historical} />}
     </MapContainer>
     {route.kind === "NONE" && <Box role="status" sx={{ position: "absolute", bottom: 16, left: 16, right: 16, zIndex: 1000, p: 1.5, bgcolor: "background.paper", border: "1px solid", borderColor: "divider", borderRadius: 2, boxShadow: "var(--shadow-level-2)", pointerEvents: "none", fontSize: "0.875rem" }}>
       <strong>Chưa vẽ được tuyến A → B.</strong> {route.missing.length === 2 ? "Hai kho" : route.missing[0] === "pickup" ? "Kho lấy hàng" : "Kho giao hàng"} chưa được ghim trên bản đồ{emptyHint ? `. ${emptyHint}` : "."}

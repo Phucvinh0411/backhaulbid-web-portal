@@ -266,13 +266,13 @@ export default function Step3AuctionConfig({ form, updateForm }) {
       {/* Category 3: Timeframe */}
       <div className="bg-white rounded-xl border border-line/80 p-5 shadow-xs space-y-4">
         <div className="flex items-center gap-2 border-b border-line pb-3">
-          <div className="w-8 h-8 rounded-xl bg-info-soft text-info flex items-center justify-center">
+          <div className="w-8 h-8 rounded-xl bg-info-soft text-info flex items-center justify-center shrink-0">
             <CalendarMonthIcon className="!text-[1.1rem]" />
           </div>
           <Typography className="!font-bold text-ink !text-sm">
             3. Khung thời gian diễn ra phiên đấu giá
           </Typography>
-          <Button size="small" onClick={applySuggestedSchedule} sx={{ ml: "auto" }}>
+          <Button size="small" onClick={applySuggestedSchedule} sx={{ ml: "auto", flexShrink: 0, whiteSpace: "nowrap" }}>
             Gợi ý lại
           </Button>
         </div>

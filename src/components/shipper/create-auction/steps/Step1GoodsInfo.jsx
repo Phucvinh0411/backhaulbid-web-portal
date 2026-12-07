@@ -28,7 +28,14 @@ import { CARGO_COVERAGE_CHECKBOX_LABEL } from "../../../../lib/cargoLiabilityPre
  * goods-value-docs folder. The form keeps each document's object key, name and the kind the shipper chose; no
  * storage URL is kept. When carrier coverage is required, the checklist is shown here before publishing.
  */
-export default function Step1GoodsInfo({ form, updateForm, imageUploading, onImagesSelected, onRemoveImage }) {
+export default function Step1GoodsInfo({
+  form,
+  updateForm,
+  imageUploading,
+  onImagesSelected,
+  onRemoveImage,
+  fieldErrors = {},
+}) {
   const [documentState, setDocumentState] = useState({ uploading: false, error: "" });
   const documents = form.valueDocuments ?? [];
   const checklist = valueDocumentChecklist({
@@ -84,6 +91,8 @@ export default function Step1GoodsInfo({ form, updateForm, imageUploading, onIma
             onChange={(e) => updateForm("goodsName", e.target.value)}
             placeholder="VD: Linh kiện điện tử Samsung"
             required
+            error={Boolean(fieldErrors.goodsName)}
+            helperText={fieldErrors.goodsName || undefined}
           />
 
           <TextField
@@ -92,6 +101,9 @@ export default function Step1GoodsInfo({ form, updateForm, imageUploading, onIma
             label="Phân loại hàng hóa"
             name="goodsCategory" value={form.goodsCategory}
             onChange={(e) => updateForm("goodsCategory", e.target.value)}
+            required
+            error={Boolean(fieldErrors.goodsCategory)}
+            helperText={fieldErrors.goodsCategory || undefined}
           >
             {GOODS_CATEGORIES.map((cat) => (
               <MenuItem key={cat} value={cat}>
@@ -107,7 +119,10 @@ export default function Step1GoodsInfo({ form, updateForm, imageUploading, onIma
             label="Tổng trọng lượng (tấn)"
             type="number"
             name="weight" value={form.weight}
-            onChange={(e) => updateForm("weight", Number(e.target.value))}
+            onChange={(e) => updateForm("weight", e.target.value === "" ? "" : Number(e.target.value))}
+            required
+            error={Boolean(fieldErrors.weight)}
+            helperText={fieldErrors.weight || undefined}
             InputProps={{
               endAdornment: <InputAdornment position="end"><span className="text-xs font-bold text-ink-subtle">tấn</span></InputAdornment>,
             }}
@@ -282,6 +297,9 @@ export default function Step1GoodsInfo({ form, updateForm, imageUploading, onIma
             label="Loại xe yêu cầu"
             name="requiredVehicleType" value={form.requiredVehicleType}
             onChange={(e) => updateForm("requiredVehicleType", e.target.value)}
+            required
+            error={Boolean(fieldErrors.requiredVehicleType)}
+            helperText={fieldErrors.requiredVehicleType || undefined}
           >
             {VEHICLE_TYPES.map((v) => (
               <MenuItem key={v.value} value={v.value}>

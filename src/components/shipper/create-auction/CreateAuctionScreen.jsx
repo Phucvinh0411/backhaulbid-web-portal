@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Grid from "@mui/material/Grid";
@@ -15,9 +16,19 @@ import { createAuction } from "@/services/biddingApi";
 import { getApiErrorMessage } from "@/services/errorMessage";
 import { INITIAL_FORM_STATE } from "./mockData";
 import {
+  getStep1FieldErrors,
+  getStep2FieldErrors,
   mapFormToAuctionPayload,
+  validateAuctionStep,
   validateCreateAuctionForm,
 } from "./createAuctionValidation";
+import {
+  CREATE_AUCTION_PATH,
+  clearWizardDraft,
+  isPageReload,
+  readWizardDraft,
+  writeWizardDraft,
+} from "./wizardDraft";
 import StepNavigationHeader from "./StepNavigationHeader";
 import SummarySidebar from "./SummarySidebar";
 import AddressBookModal from "./AddressBookModal";
@@ -109,12 +120,19 @@ const validateForm = (form) => {
   return null;
 }; */
 
+let activeCreateAuctionRouteInstance = false;
+
 export default function CreateAuctionScreen() {
   const notify = useGlobalNotification();
   const creationIdempotencyKeyRef = useRef(null);
   const submittingRef = useRef(false);
+  const mountInitializedRef = useRef(false);
+  const draftHydratedRef = useRef(false);
+  const pendingRestoreRef = useRef(null);
   const [activeStep, setActiveStep] = useState(0);
   const [form, setForm] = useState(INITIAL_FORM_STATE);
+  const [stepError, setStepError] = useState("");
+  const [stepAttempted, setStepAttempted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const verification = useAccountVerification(true);
   const verificationLocked = !verification.loading && !verification.fullyVerified;
@@ -122,8 +140,47 @@ export default function CreateAuctionScreen() {
   const [addressTarget, setAddressTarget] = useState("FROM");
   const [imageUploading, setImageUploading] = useState(false);
 
+  useEffect(() => {
+    if (!mountInitializedRef.current) {
+      mountInitializedRef.current = true;
+      if (isPageReload() || activeCreateAuctionRouteInstance) {
+        const draft = readWizardDraft();
+        if (draft) {
+          pendingRestoreRef.current = draft;
+          setForm(draft.form);
+          setActiveStep(draft.activeStep);
+        }
+      } else {
+        clearWizardDraft();
+      }
+    }
+    activeCreateAuctionRouteInstance = true;
+    draftHydratedRef.current = true;
+    return () => {
+      window.setTimeout(() => {
+        if (window.location.pathname !== CREATE_AUCTION_PATH) {
+          activeCreateAuctionRouteInstance = false;
+          clearWizardDraft();
+        }
+      }, 0);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!draftHydratedRef.current) return;
+    if (pendingRestoreRef.current) {
+      const pending = pendingRestoreRef.current;
+      if (form !== pending.form || activeStep !== pending.activeStep) {
+        return;
+      }
+      pendingRestoreRef.current = null;
+    }
+    writeWizardDraft({ activeStep, form });
+  }, [activeStep, form]);
+
   // Address, province and pin live in one Place object, so they can never drift apart and need no manual resets.
   const updateForm = useCallback((field, value) => {
+    setStepError("");
     setForm((prev) => ({ ...prev, [field]: value }));
   }, []);
 
@@ -134,6 +191,7 @@ export default function CreateAuctionScreen() {
 
   const handleSelectAddress = (address) => {
     const prefix = addressTarget === "FROM" ? "from" : "to";
+    setStepError("");
     setForm((prev) => ({
       ...prev,
       [`${prefix}Place`]: placeFromAddressBookEntry(address),
@@ -172,9 +230,33 @@ export default function CreateAuctionScreen() {
     );
   };
 
+  const showToast = (message, severity = "error") => {
+    const notifyMethod = notify[severity] || notify.error;
+    notifyMethod(message, {
+      title: severity === "success" ? "Thành công" : "Thông báo",
+    });
+  };
+
+  const stepFieldErrors = useMemo(() => {
+    if (!stepAttempted) return {};
+    if (activeStep === 0) return getStep1FieldErrors(form);
+    if (activeStep === 1) return getStep2FieldErrors(form);
+    return {};
+  }, [activeStep, form, stepAttempted]);
+
   const handleNext = () => {
     if (verificationLocked) return;
+    const stepValidationError = validateAuctionStep(activeStep, form);
+    if (stepValidationError) {
+      setStepAttempted(true);
+      setStepError(stepValidationError);
+      showToast(stepValidationError, "warning");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
     if (activeStep < 2) {
+      setStepError("");
+      setStepAttempted(false);
       setActiveStep((prev) => prev + 1);
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
@@ -182,16 +264,11 @@ export default function CreateAuctionScreen() {
 
   const handleBack = () => {
     if (activeStep > 0) {
+      setStepError("");
+      setStepAttempted(false);
       setActiveStep((prev) => prev - 1);
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
-  };
-
-  const showToast = (message, severity = "error") => {
-    const notifyMethod = notify[severity] || notify.error;
-    notifyMethod(message, {
-      title: severity === "success" ? "Thành công" : "Thông báo",
-    });
   };
 
   const handleSubmit = async () => {
@@ -202,6 +279,8 @@ export default function CreateAuctionScreen() {
     if (submittingRef.current) return;
     const validationError = validateCreateAuctionForm(form);
     if (validationError) {
+      setStepAttempted(true);
+      setStepError(validationError);
       showToast(validationError, "warning");
       return;
     }
@@ -228,6 +307,8 @@ export default function CreateAuctionScreen() {
         throw new Error("The auction service did not return an auction ID.");
       }
 
+      activeCreateAuctionRouteInstance = false;
+      clearWizardDraft();
       showToast(
         "Tạo phiên đấu giá thành công! Đang chuyển hướng...",
         "success",
@@ -261,11 +342,29 @@ export default function CreateAuctionScreen() {
       <Box sx={verificationLocked ? { opacity: 0.55, pointerEvents: "none" } : undefined} aria-disabled={verificationLocked || undefined}>
         <StepNavigationHeader
           activeStep={activeStep}
-          setActiveStep={verificationLocked ? () => {} : setActiveStep}
+          setActiveStep={
+            verificationLocked
+              ? () => {}
+              : (nextStep) => {
+                  setStepError("");
+                  setStepAttempted(false);
+                  setActiveStep(nextStep);
+                }
+          }
         />
 
         <Grid container spacing={3} alignItems="flex-start">
           <Grid item xs={12} md={7} lg={8}>
+            {stepError && (
+              <Alert
+                severity="warning"
+                role="alert"
+                onClose={() => setStepError("")}
+                sx={{ mb: 2 }}
+              >
+                {stepError}
+              </Alert>
+            )}
             {activeStep === 0 && (
               <Step1GoodsInfo
                 form={form}
@@ -273,6 +372,7 @@ export default function CreateAuctionScreen() {
                 imageUploading={imageUploading}
                 onImagesSelected={handleImagesSelected}
                 onRemoveImage={handleRemoveImage}
+                fieldErrors={stepFieldErrors}
               />
             )}
             {activeStep === 1 && (
@@ -280,6 +380,7 @@ export default function CreateAuctionScreen() {
                 form={form}
                 updateForm={updateForm}
                 onOpenAddressBook={handleOpenAddressBook}
+                fieldErrors={stepFieldErrors}
               />
             )}
             {activeStep === 2 && (
@@ -301,6 +402,14 @@ export default function CreateAuctionScreen() {
               onClick={handleBack}
               disabled={verificationLocked || activeStep === 0 || isSubmitting}
               startIcon={<ArrowBackIcon />}
+              sx={{
+                "&.MuiButton-root": {
+                  flex: { xs: "0 0 auto", md: "initial" },
+                  px: { xs: 1.75, sm: 3 },
+                  fontSize: { xs: "0.875rem", sm: "1rem" },
+                  whiteSpace: "nowrap",
+                },
+              }}
             >
               Quay lại
             </Button>
@@ -312,6 +421,15 @@ export default function CreateAuctionScreen() {
                 disabled={verificationLocked || isSubmitting || imageUploading}
                 onClick={handleNext}
                 endIcon={<ArrowForwardIcon />}
+                sx={{
+                  "&.MuiButton-root": {
+                    flex: { xs: "1 1 0%", md: "initial" },
+                    minWidth: 0,
+                    px: { xs: 1.75, sm: 3 },
+                    fontSize: { xs: "0.875rem", sm: "1rem" },
+                    whiteSpace: "nowrap",
+                  },
+                }}
               >
                 Tiếp theo
               </Button>
@@ -323,6 +441,15 @@ export default function CreateAuctionScreen() {
                 onClick={handleSubmit}
                 disabled={isSubmitting || imageUploading || verificationLocked}
                 startIcon={<CheckCircleIcon />}
+                sx={{
+                  "&.MuiButton-root": {
+                    flex: { xs: "1 1 0%", md: "initial" },
+                    minWidth: 0,
+                    px: { xs: 1.75, sm: 3 },
+                    fontSize: { xs: "0.875rem", sm: "1rem" },
+                    whiteSpace: "nowrap",
+                  },
+                }}
               >
                 {isSubmitting ? "Đang khởi tạo..." : "Xác nhận và xuất phiên"}
               </Button>

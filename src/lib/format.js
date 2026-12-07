@@ -138,8 +138,11 @@ export function formatContractCode(code, fallback = "Chưa có mã hợp đồng
   return raw;
 }
 
-/** Vietnamese accessibility labels for MUI TablePagination navigation buttons. */
-export function getPaginationItemAriaLabel(type) {
+/** Vietnamese accessibility labels for MUI Pagination and TablePagination buttons. */
+export function getPaginationItemAriaLabel(type, page, selected = false) {
+  if (type === "page") {
+    return selected ? `Trang ${page}` : `Đi tới trang ${page}`;
+  }
   return (
     {
       first: "Trang đầu",

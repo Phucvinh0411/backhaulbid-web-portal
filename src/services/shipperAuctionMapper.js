@@ -1,3 +1,5 @@
+import { normalizeRequiredTemp } from "./mappers/auctionMapper.js";
+
 const UNKNOWN = "Chưa cập nhật";
 
 const parseDecimal = (value) => {
@@ -111,7 +113,7 @@ export const mapBackendToShipment = (auction = {}) => {
     requiredVehicleType: getVehicleType(auction),
     requiredVehicleDims: auction.requiredVehicleDims || auction.vehicleDimensions || auction.vehicleSpecs || null,
     goodsCategory: asText(auction.goodsCategory, auction.goodsType),
-    requiredTemp: auction.requiredTemp ?? null,
+    requiredTemp: normalizeRequiredTemp(auction.requiredTemp),
     goodsValue: parseDecimal(auction.goodsValue),
     description: asText(auction.description, auction.goodsDescription, auction.notes),
     goodsNotes: asText(auction.goodsNotes, auction.notes),

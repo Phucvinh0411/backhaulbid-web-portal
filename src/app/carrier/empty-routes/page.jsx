@@ -45,6 +45,7 @@ import { emptyRouteService } from "@/services/emptyRouteService";
 import { getMyVehicles, VEHICLE_TYPE_LABELS } from "@/services/fleetApi";
 import { getApiErrorMessage } from "@/services/errorMessage";
 import useAccountVerification from "@/hooks/useAccountVerification";
+import { blurActiveElement } from "@/components/carrier/modalFocus";
 
 const EmptyRouteDialog = dynamic(() => import("@/components/carrier/EmptyRouteDialog"), { ssr: false });
 
@@ -434,7 +435,7 @@ export default function EmptyRoutesHistoryPage() {
                           A
                         </span>
                         <div className="min-w-0 flex-1">
-                          <p className="text-xs font-medium text-ink-muted">Điểm xe rỗng hàng</p>
+                          <p className="text-xs font-medium text-ink-muted">Điểm khởi hành xe rỗng</p>
                           <p className="text-sm font-semibold text-ink line-clamp-2">{route.origin || "Chưa rõ điểm đi"}</p>
                           <p className="text-xs text-ink-subtle mt-0.5 flex items-center gap-1">
                             <TimerIcon className="!text-xs text-brand" /> {formatDateTime(route.expectedEmptyTime)}
@@ -635,7 +636,10 @@ export default function EmptyRoutesHistoryPage() {
       {selectedRoute && (
         <ResponsiveDialog
           open={Boolean(selectedRoute)}
-          onClose={() => setSelectedRoute(null)}
+          onClose={() => {
+            blurActiveElement();
+            setSelectedRoute(null);
+          }}
           maxWidth="md"
           titleId="empty-route-detail-dialog-title"
           title={
@@ -707,7 +711,7 @@ export default function EmptyRoutesHistoryPage() {
                   A
                 </span>
                 <div>
-                  <p className="text-xs font-medium text-ink-muted">Điểm xe rỗng hàng (Khởi hành)</p>
+                  <p className="text-xs font-medium text-ink-muted">Điểm khởi hành xe rỗng</p>
                   <p className="text-sm font-bold text-ink">{selectedRoute.origin}</p>
                   <p className="text-xs text-ink-subtle mt-0.5">
                     Thời gian xe rỗng: <strong>{formatDateTime(selectedRoute.expectedEmptyTime)}</strong>

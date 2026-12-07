@@ -19,55 +19,69 @@ import {
 } from "@/components/admin/AdminUI";
 import { getAdminSettings, saveAdminSettings } from "@/services/adminSettingsApi";
 import { useGlobalNotification } from "@/components/common/NotificationPopup";
+import { formatMoney } from "@/lib/format";
+import SettingRow from "@/app/admin/settings/SettingRow";
+import { validateAuctionSettings } from "@/app/admin/settings/settingsValidation";
 
-function SettingRow({ label, helper, children }) {
-  return (
-    <Box
-      sx={{
-        display: "grid",
-        gridTemplateColumns: { xs: "1fr", md: "240px 1fr" },
-        gap: { xs: 1, md: 2 },
-        alignItems: "center",
-        py: 2,
-      }}
-    >
-      <Box>
-        <Typography variant="subtitle2" sx={{ color: "text.primary", fontWeight: 700 }}>
-          {label}
-        </Typography>
-        {helper && (
-          <Typography variant="caption" sx={{ color: "text.secondary", display: "block", mt: 0.5 }}>
-            {helper}
-          </Typography>
-        )}
-      </Box>
-      <Box>{children}</Box>
-    </Box>
-  );
-}
+const INITIAL_VALUES = {
+  defaultAuctionTime: "",
+  minBidIncrement: "",
+  autoExtend: false,
+  extendDuration: "",
+  paymentDeadline: "",
+};
 
 export default function AuctionSettingsPage() {
   const notify = useGlobalNotification();
-  const [settings, setSettings] = useState({});
+  const [values, setValues] = useState(INITIAL_VALUES);
+  const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     let active = true;
     getAdminSettings("auction")
-      .then((response) => active && setSettings((current) => ({ ...current, ...(response.values || {}) })))
+      .then((response) => {
+        if (!active) return;
+        const loaded = response.values || {};
+        setValues({
+          defaultAuctionTime: loaded.defaultAuctionTime != null ? String(loaded.defaultAuctionTime) : "",
+          minBidIncrement: loaded.minBidIncrement != null ? String(loaded.minBidIncrement) : "",
+          autoExtend: loaded.autoExtend === true,
+          extendDuration: loaded.extendDuration != null ? String(loaded.extendDuration) : "",
+          paymentDeadline: loaded.paymentDeadline != null ? String(loaded.paymentDeadline) : "",
+        });
+      })
       .catch(() => active && notify.error("Không tải được luật đấu giá từ API."))
       .finally(() => active && setLoading(false));
     return () => { active = false; };
   }, [notify]);
 
+  const updateField = (field, nextValue) => {
+    setValues((current) => ({ ...current, [field]: nextValue }));
+    setErrors((current) => (current[field] ? { ...current, [field]: "" } : current));
+  };
+
   const handleSave = async (event) => {
     event.preventDefault();
+    const validation = validateAuctionSettings(values);
+    if (!validation.isValid) {
+      setErrors(validation.errors);
+      notify.warning("Vui lòng kiểm tra lại các thông số luật đấu giá.");
+      return;
+    }
+
+    setErrors({});
     setSaving(true);
     try {
-      const values = Object.fromEntries(new FormData(event.currentTarget).entries());
-      values.autoExtend = values.autoExtend === "on";
-      await saveAdminSettings("auction", values);
+      await saveAdminSettings("auction", validation.sanitized);
+      setValues({
+        defaultAuctionTime: String(validation.sanitized.defaultAuctionTime),
+        minBidIncrement: String(validation.sanitized.minBidIncrement),
+        autoExtend: validation.sanitized.autoExtend,
+        extendDuration: String(validation.sanitized.extendDuration),
+        paymentDeadline: String(validation.sanitized.paymentDeadline),
+      });
       notify.success("Đã lưu luật đấu giá.");
     } catch {
       notify.error("Không thể lưu luật đấu giá.");
@@ -78,13 +92,13 @@ export default function AuctionSettingsPage() {
 
   return (
     <AdminPageShell>
-      <form onSubmit={handleSave} key={loading ? "settings-loading" : "settings-loaded"}>
+      <form onSubmit={handleSave} noValidate>
         <AdminPageHeader
           title="Luật đấu giá"
           subtitle="Thiết lập thời gian mặc định, bước giá tối thiểu và quy tắc gia hạn cho các phiên đấu giá ngược."
           breadcrumbs={[
-            { label: "Admin", path: "/admin" },
-            { label: "Cài đặt" },
+            { label: "Tổng quan", path: "/admin" },
+            { label: "Cài đặt", path: "/admin/settings" },
             { label: "Luật đấu giá" },
           ]}
           action={
@@ -100,7 +114,19 @@ export default function AuctionSettingsPage() {
             <AdminSectionCard title="Cấu hình quy tắc" subtitle="Thiết lập cơ chế tính giá và thời gian của phiên thầu">
               <Box sx={{ p: { xs: 2.5, md: 3.5 } }}>
                 <SettingRow label="Thời gian đếm ngược mặc định" helper="Áp dụng khi tạo phiên mới (Đơn vị: phút)">
-                  <TextField name="defaultAuctionTime" type="number" defaultValue={settings.defaultAuctionTime ?? ""} fullWidth size="small" disabled={loading} />
+                  <TextField
+                    name="defaultAuctionTime"
+                    type="number"
+                    required
+                    value={values.defaultAuctionTime}
+                    onChange={(event) => updateField("defaultAuctionTime", event.target.value)}
+                    error={Boolean(errors.defaultAuctionTime)}
+                    helperText={errors.defaultAuctionTime}
+                    inputProps={{ min: 1, max: 43200, step: 1 }}
+                    fullWidth
+                    size="small"
+                    disabled={loading}
+                  />
                 </SettingRow>
                 
                 <Divider sx={{ my: 1 }} />
@@ -108,10 +134,16 @@ export default function AuctionSettingsPage() {
                 <SettingRow label="Bước giá tối thiểu" helper="Khoảng cách tối thiểu giữa 2 lần đặt giá">
                   <TextField
                     name="minBidIncrement"
-                    defaultValue={settings.minBidIncrement ?? ""}
+                    type="number"
+                    required
+                    value={values.minBidIncrement}
+                    onChange={(event) => updateField("minBidIncrement", event.target.value)}
+                    error={Boolean(errors.minBidIncrement)}
+                    helperText={errors.minBidIncrement}
+                    inputProps={{ min: 1, step: 1000 }}
                     fullWidth
                     size="small"
-                    InputProps={{ endAdornment: <InputAdornment position="end">VND</InputAdornment> }}
+                    InputProps={{ endAdornment: <InputAdornment position="end">₫</InputAdornment> }}
                     disabled={loading}
                   />
                 </SettingRow>
@@ -120,7 +152,16 @@ export default function AuctionSettingsPage() {
                 
                 <SettingRow label="Gia hạn tự động" helper="Cộng thêm thời gian nếu có lượt đặt giá cuối phiên">
                   <FormControlLabel
-                    control={<Switch name="autoExtend" defaultChecked={settings.autoExtend === true} color="primary" disabled={loading} />}
+                    control={
+                      <Switch
+                        name="autoExtend"
+                        checked={Boolean(values.autoExtend)}
+                        onChange={(event) => updateField("autoExtend", event.target.checked)}
+                        inputProps={{ "aria-label": "Kích hoạt tự động gia hạn" }}
+                        color="primary"
+                        disabled={loading}
+                      />
+                    }
                     label="Kích hoạt tự động gia hạn"
                     sx={{ "& .MuiFormControlLabel-label": { fontSize: "0.85rem", fontWeight: 600 } }}
                   />
@@ -129,13 +170,37 @@ export default function AuctionSettingsPage() {
                 <Divider sx={{ my: 1 }} />
 
                 <SettingRow label="Thời gian gia hạn cộng thêm" helper="Thời gian cộng thêm khi kích hoạt gia hạn (phút)">
-                  <TextField name="extendDuration" type="number" defaultValue={settings.extendDuration ?? ""} fullWidth size="small" disabled={loading} />
+                  <TextField
+                    name="extendDuration"
+                    type="number"
+                    required={Boolean(values.autoExtend)}
+                    value={values.extendDuration}
+                    onChange={(event) => updateField("extendDuration", event.target.value)}
+                    error={Boolean(errors.extendDuration)}
+                    helperText={errors.extendDuration}
+                    inputProps={{ min: values.autoExtend ? 1 : 0, max: 1440, step: 1 }}
+                    fullWidth
+                    size="small"
+                    disabled={loading}
+                  />
                 </SettingRow>
 
                 <Divider sx={{ my: 1 }} />
 
                 <SettingRow label="Thời hạn thanh toán" helper="Thời gian tối đa để chủ hàng thanh toán sau khi chốt thầu (giờ)">
-                  <TextField name="paymentDeadline" type="number" defaultValue={settings.paymentDeadline ?? ""} fullWidth size="small" disabled={loading} />
+                  <TextField
+                    name="paymentDeadline"
+                    type="number"
+                    required
+                    value={values.paymentDeadline}
+                    onChange={(event) => updateField("paymentDeadline", event.target.value)}
+                    error={Boolean(errors.paymentDeadline)}
+                    helperText={errors.paymentDeadline}
+                    inputProps={{ min: 1, max: 720, step: 1 }}
+                    fullWidth
+                    size="small"
+                    disabled={loading}
+                  />
                 </SettingRow>
               </Box>
             </AdminSectionCard>
@@ -159,7 +224,7 @@ export default function AuctionSettingsPage() {
                       Tạo & Khởi chạy phiên
                     </Typography>
                     <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                      Chủ hàng đưa ra mức giá trần. Phiên đếm ngược từ 30 phút bắt đầu.
+                      {`Chủ hàng đưa ra mức giá trần. Phiên đếm ngược từ ${Number(values.defaultAuctionTime) || 30} phút bắt đầu.`}
                     </Typography>
                   </Box>
                 </Box>
@@ -177,7 +242,7 @@ export default function AuctionSettingsPage() {
                       Đấu giá công khai
                     </Typography>
                     <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                      Nhà xe đặt giá thấp dần. Giá sau phải thấp hơn giá trước ít nhất 50,000 VND.
+                      {`Nhà xe đặt giá thấp dần. Giá sau phải thấp hơn giá trước ít nhất ${formatMoney(Number(values.minBidIncrement) || 50000)}.`}
                     </Typography>
                   </Box>
                 </Box>
@@ -195,7 +260,7 @@ export default function AuctionSettingsPage() {
                       Gia hạn cuối phiên
                     </Typography>
                     <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                      Nếu có lượt đặt giá trong 5 phút cuối, phiên tự động cộng thêm 5 phút đếm ngược.
+                      {`Nếu có lượt đặt giá trong 5 phút cuối, phiên tự động cộng thêm ${Number(values.extendDuration) || 5} phút đếm ngược.`}
                     </Typography>
                   </Box>
                 </Box>
@@ -212,7 +277,7 @@ export default function AuctionSettingsPage() {
                       Khớp lệnh & Thanh toán
                     </Typography>
                     <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                      Nhà xe có giá thấp nhất trúng thầu. Chủ hàng thanh toán trong vòng 24 giờ.
+                      {`Nhà xe có giá thấp nhất trúng thầu. Chủ hàng thanh toán trong vòng ${Number(values.paymentDeadline) || 24} giờ.`}
                     </Typography>
                   </Box>
                 </Box>

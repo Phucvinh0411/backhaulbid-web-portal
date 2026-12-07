@@ -2,6 +2,18 @@ import { isTripClosed, JOURNEY_EVENT_LABELS } from "../../lib/statusMeta.js";
 
 export const shouldStopTripPolling = (status) => isTripClosed(status) || status === "DELIVERED";
 
+export const isHistoricalTripStatus = (status) => shouldStopTripPolling(status);
+
+export function isTripDelaySuppressed(trip) {
+  if (!trip) return true;
+  return trip.status === "CANCELLED" || trip.contractStatus === "EXPIRED";
+}
+
+export function canManageTripDriver(trip) {
+  if (!trip || trip.status !== "WAITING_PICKUP") return false;
+  return !trip.contractStatus || trip.contractStatus === "SIGNED";
+}
+
 /**
  * Returns polling interval (ms) for trip tracking, or null when the trip is delivered/closed
  * so stopped/delivered trips stop sending periodic 6-API bursts.
@@ -81,10 +93,16 @@ export function routeBounds({ pickup, delivery, road = [], fallback = [] }) {
 }
 
 /** Short reason shown when the road route is not drawn. */
-export function routeStatusText(kind, routingStatus) {
+export function routeStatusText(kind, routingStatus, { tripStatus = null, hasGpsTrace = false } = {}) {
   if (kind === "ROAD") return "";
   // Missing pins are explained on the map itself.
   if (kind === "NONE") return "";
+  if (isHistoricalTripStatus(tripStatus)) {
+    if (routingStatus === "NO_ROUTE") return "Không tìm được tuyến đường bộ giữa hai kho.";
+    return hasGpsTrace
+      ? "Chưa có tuyến đường bộ dự kiến. Bản đồ hiển thị dữ liệu vị trí đã ghi nhận."
+      : "Chưa có tuyến đường bộ dự kiến. Bản đồ chỉ hiện hai điểm A và B.";
+  }
   return ({
     PENDING: "Đang lấy tuyến đường bộ. Bản đồ chỉ hiện hai điểm A và B.",
     UNAVAILABLE: "Dịch vụ tuyến đường tạm không phản hồi. Bản đồ chỉ hiện hai điểm A và B.",
@@ -189,24 +207,59 @@ export function computeSpeed(locations = [], latest = null) {
   return speed <= 160 ? Math.round(speed * 10) / 10 : null;
 }
 
+function filterOrderedLocationTrack(locations = []) {
+  if (!Array.isArray(locations) || locations.length === 0) return [];
+  const valid = locations.filter((point) => {
+    if (!coordinate(point)) return false;
+    if (point.accuracyMeters != null && Number(point.accuracyMeters) > 100) return false;
+    return true;
+  });
+  const gpsOnly = valid.filter((point) => point.source === "GPS");
+  const candidates = gpsOnly.length >= 2 ? gpsOnly : valid.filter((point) => point.source !== "MANUAL");
+  return [...candidates].sort((a, b) => {
+    const ta = new Date(locationTime(a)).getTime();
+    const tb = new Date(locationTime(b)).getTime();
+    if (Number.isFinite(ta) && Number.isFinite(tb)) return ta - tb;
+    return 0;
+  });
+}
+
+/** Coordinates along recorded GPS history, including sparse trips (>5m gaps). */
+export function extractRecordedGpsPoints(locations = []) {
+  return filterOrderedLocationTrack(locations).map(coordinate).filter(Boolean);
+}
+
+/** Total distance (meters) across recorded GPS history even when samples have >5 minute gaps. */
+export function computeLocationHistoryDistance(locations = []) {
+  const coords = extractRecordedGpsPoints(locations);
+  if (coords.length < 2) return 0;
+  let total = 0;
+  for (let i = 1; i < coords.length; i++) {
+    total += distanceMeters(coords[i - 1], coords[i]);
+  }
+  return Math.round(total);
+}
+
 /**
  * Projects currentPoint onto routePoints (`[[lat, lng], ...]`), splits into passed/remaining,
  * and computes traveled/remaining distance & ETA.
  */
-export function routeProgress(routePoints = [], currentPoint = null, gpsSegments = [], routeMeta = null) {
+export function routeProgress(routePoints = [], currentPoint = null, gpsSegments = [], routeMeta = null, locations = []) {
   let gpsTraveled = 0;
   for (const seg of gpsSegments) {
     for (let i = 1; i < seg.length; i++) {
       gpsTraveled += distanceMeters(seg[i - 1], seg[i]);
     }
   }
+  const historyTraveled = computeLocationHistoryDistance(locations);
+  const observedTraveled = Math.max(gpsTraveled, historyTraveled);
 
   const pts = Array.isArray(routePoints) ? routePoints.map(coordinate).filter(Boolean) : [];
   if (pts.length < 2) {
     return {
       routePassed: [],
       routeRemaining: [],
-      traveledMeters: Math.round(gpsTraveled),
+      traveledMeters: Math.round(observedTraveled),
       remainingMeters: null,
       totalMeters: null,
       progressRatio: null,
@@ -225,7 +278,7 @@ export function routeProgress(routePoints = [], currentPoint = null, gpsSegments
     return {
       routePassed: [],
       routeRemaining: pts,
-      traveledMeters: Math.round(gpsTraveled),
+      traveledMeters: Math.round(observedTraveled),
       remainingMeters: Math.round(totalRouteMeters),
       totalMeters: Math.round(totalRouteMeters),
       progressRatio: 0,
@@ -247,7 +300,7 @@ export function routeProgress(routePoints = [], currentPoint = null, gpsSegments
 
   const passedAlongRoute = cumDist[bestIdx];
   const remainingMeters = Math.max(0, totalRouteMeters - passedAlongRoute);
-  const traveledMeters = gpsTraveled > 0 ? gpsTraveled : passedAlongRoute;
+  const traveledMeters = observedTraveled > 0 ? observedTraveled : passedAlongRoute;
   const totalMeters = Math.max(totalRouteMeters, traveledMeters + remainingMeters);
   const progressRatio = totalMeters > 0 ? Math.min(1, Math.max(0, 1 - remainingMeters / totalMeters)) : 0;
 
@@ -310,4 +363,9 @@ const FRESHNESS = {
   LOST: { label: "Gián đoạn tín hiệu GPS", tone: "warning", message: "Chưa nhận thêm GPS. Đoạn đường xe đã đi vẫn được giữ trên bản đồ." },
   STOPPED: { label: "Đã dừng chia sẻ", tone: "neutral", message: "Đây là vị trí cuối cùng được ghi nhận của chuyến." },
 };
-export const getFreshnessMeta = (freshness) => FRESHNESS[freshness] || FRESHNESS.NONE;
+export const getFreshnessMeta = (freshness, tripStatus = null) => {
+  if (isHistoricalTripStatus(tripStatus)) {
+    return freshness === "NONE" || !freshness ? FRESHNESS.NONE : FRESHNESS.STOPPED;
+  }
+  return FRESHNESS[freshness] || FRESHNESS.NONE;
+};

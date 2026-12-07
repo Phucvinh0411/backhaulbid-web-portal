@@ -81,3 +81,27 @@ export function compareRepresentativeNames(ekycName, businessRepresentative) {
     ? "MATCH"
     : "MISMATCH";
 }
+
+const NON_SUBMITTABLE_VERIFICATION_STATUSES = new Set([
+  "LOADING",
+  "PENDING",
+  "PENDING_ADMIN_REVIEW",
+  "VERIFIED",
+  "APPROVED",
+]);
+
+/** Skips tax-code auto-lookup when the verification is already verified/pending or pre-filled for the same MST. */
+export function shouldAutoLookupTaxCode({ status, taxCode, lookup }) {
+  const normalizedStatus = String(status || "").trim().toUpperCase();
+  if (!normalizedStatus || NON_SUBMITTABLE_VERIFICATION_STATUSES.has(normalizedStatus)) {
+    return false;
+  }
+  const normalizedTaxCode = String(taxCode || "").trim();
+  if (!/^\d{10}(\d{3})?$/.test(normalizedTaxCode)) {
+    return false;
+  }
+  if (lookup?.valid && String(lookup.taxCode || "").trim() === normalizedTaxCode) {
+    return false;
+  }
+  return true;
+}

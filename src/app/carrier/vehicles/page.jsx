@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { ConfirmDialog, EmptyState, ErrorState, ListSkeleton } from "@/components/ui";
@@ -46,6 +47,11 @@ import {
 import { mediaApi } from "@/services/mediaApi";
 import { getApiErrorMessage } from "@/services/errorMessage";
 import { useGlobalNotification } from "@/components/common/NotificationPopup";
+import {
+  validateVehicleStep1,
+  validateVehicleStep2,
+} from "@/components/carrier/fleetFormValidation";
+import { blurActiveElement } from "@/components/carrier/modalFocus";
 
 export default function VehiclesPage() {
   const notify = useGlobalNotification();
@@ -65,6 +71,8 @@ export default function VehiclesPage() {
   const [selectedVehicle, setSelectedVehicle] = useState(null);
   const [saving, setSaving] = useState(false);
   const [createStep, setCreateStep] = useState(1);
+  const [createError, setCreateError] = useState("");
+  const [createFieldErrors, setCreateFieldErrors] = useState({});
   const [documents, setDocuments] = useState({
     registration: null,
     inspection: null,
@@ -172,34 +180,38 @@ export default function VehiclesPage() {
     });
     setDocuments({ registration: null, inspection: null });
     setCreateStep(1);
+    setCreateError("");
+    setCreateFieldErrors({});
     setError("");
     setOpenModal(true);
   };
-  const handleClose = () => setOpenModal(false);
+  const handleClose = () => {
+    blurActiveElement();
+    setCreateError("");
+    setCreateFieldErrors({});
+    setOpenModal(false);
+  };
 
   const handleCreate = async () => {
     if (createStep < 3) {
-      if (
-        createStep === 1 &&
-        (!form.licensePlate ||
-          !form.payloadCapacity ||
-          Number(form.payloadCapacity) <= 0)
-      ) {
-        setError("Vui lòng nhập biển số và tải trọng hợp lệ.");
+      const check =
+        createStep === 1
+          ? validateVehicleStep1(form)
+          : validateVehicleStep2(documents);
+      if (!check.valid) {
+        setCreateError(check.errorMessage);
+        setCreateFieldErrors(check.fieldErrors);
+        setError(check.errorMessage);
         return;
       }
-      if (
-        createStep === 2 &&
-        (!documents.registration || !documents.inspection)
-      ) {
-        setError("Vui lòng tải lên cà vẹt/đăng ký và đăng kiểm.");
-        return;
-      }
+      setCreateError("");
+      setCreateFieldErrors({});
       setError("");
       setCreateStep((current) => current + 1);
       return;
     }
     setSaving(true);
+    setCreateError("");
     setError("");
     try {
       let registrationUrl = form.registrationUrl || "";
@@ -228,18 +240,20 @@ export default function VehiclesPage() {
         "Thêm phương tiện mới thành công! Hồ sơ đang chờ Admin duyệt.",
       );
     } catch (saveError) {
-      setError(
-        getApiErrorMessage(
-          saveError,
-          "Không thể gửi phương tiện để duyệt. Vui lòng kiểm tra hồ sơ rồi thử lại.",
-        ),
+      const message = getApiErrorMessage(
+        saveError,
+        "Không thể gửi phương tiện để duyệt. Vui lòng kiểm tra hồ sơ rồi thử lại.",
       );
+      setCreateError(message);
+      setError(message);
     } finally {
       setSaving(false);
     }
   };
 
   const handleCreateBack = () => {
+    setCreateError("");
+    setCreateFieldErrors({});
     setError("");
     setCreateStep((current) => Math.max(1, current - 1));
   };
@@ -252,10 +266,14 @@ export default function VehiclesPage() {
       !/^image\/(jpeg|png)$|^application\/pdf$/.test(file.type) ||
       file.size > 5 * 1024 * 1024
     ) {
-      setError("Hồ sơ chỉ nhận JPG, PNG hoặc PDF, dung lượng tối đa 5MB.");
+      const message = "Hồ sơ chỉ nhận JPG, PNG hoặc PDF, dung lượng tối đa 5MB.";
+      setCreateError(message);
+      setError(message);
       return;
     }
     setDocuments((current) => ({ ...current, [key]: file }));
+    setCreateError("");
+    setCreateFieldErrors((prev) => ({ ...prev, [key]: undefined }));
     setError("");
   };
 
@@ -686,6 +704,11 @@ export default function VehiclesPage() {
         <DialogContent
           sx={{ pt: 2.5, display: "flex", flexDirection: "column", gap: 2 }}
         >
+          {createError && (
+            <Alert severity="error" role="alert" onClose={() => setCreateError("")}>
+              {createError}
+            </Alert>
+          )}
           {createStep === 1 && (
             <Stack spacing={2} useFlexGap>
               <TextField
@@ -694,13 +717,17 @@ export default function VehiclesPage() {
                 label="Biển số xe"
                 placeholder="VD: 29H-123.45"
                 required
+                error={Boolean(createFieldErrors.licensePlate)}
+                helperText={createFieldErrors.licensePlate || undefined}
                 value={form.licensePlate}
-                onChange={(event) =>
+                onChange={(event) => {
+                  setCreateError("");
+                  setCreateFieldErrors((prev) => ({ ...prev, licensePlate: undefined }));
                   setForm((current) => ({
                     ...current,
                     licensePlate: event.target.value,
-                  }))
-                }
+                  }));
+                }}
               />
               <TextField
                 fullWidth
@@ -708,26 +735,34 @@ export default function VehiclesPage() {
                 label="Tải trọng (tấn)"
                 type="number"
                 required
+                error={Boolean(createFieldErrors.payloadCapacity)}
+                helperText={createFieldErrors.payloadCapacity || undefined}
                 value={form.payloadCapacity}
-                onChange={(event) =>
+                onChange={(event) => {
+                  setCreateError("");
+                  setCreateFieldErrors((prev) => ({ ...prev, payloadCapacity: undefined }));
                   setForm((current) => ({
                     ...current,
                     payloadCapacity: event.target.value,
-                  }))
-                }
+                  }));
+                }}
               />
               <TextField
                 select
                 fullWidth
                 size="small"
                 label="Loại xe"
+                error={Boolean(createFieldErrors.vehicleType)}
+                helperText={createFieldErrors.vehicleType || undefined}
                 value={form.vehicleType}
-                onChange={(event) =>
+                onChange={(event) => {
+                  setCreateError("");
+                  setCreateFieldErrors((prev) => ({ ...prev, vehicleType: undefined }));
                   setForm((current) => ({
                     ...current,
                     vehicleType: event.target.value,
-                  }))
-                }
+                  }));
+                }}
                 required
               >
                 <MenuItem value="TRUCK_SMALL">Xe tải nhỏ</MenuItem>
@@ -780,6 +815,9 @@ export default function VehiclesPage() {
                       cursor: "pointer",
                       borderStyle: "dashed",
                       borderWidth: 2,
+                      borderColor: createFieldErrors[document.key]
+                        ? "var(--color-danger)"
+                        : undefined,
                       bgcolor: "var(--color-surface-sunken)",
                       transition: "border-color 0.2s",
                       "&:hover": { borderColor: "var(--color-brand)" },
@@ -812,6 +850,14 @@ export default function VehiclesPage() {
                         <Typography variant="caption" sx={{ color: "var(--color-ink-subtle)" }}>
                           JPG, PNG hoặc PDF, tối đa 5MB
                         </Typography>
+                        {createFieldErrors[document.key] && (
+                          <Typography
+                            variant="caption"
+                            sx={{ display: "block", color: "var(--color-danger)", fontWeight: 600 }}
+                          >
+                            {createFieldErrors[document.key]}
+                          </Typography>
+                        )}
                       </Box>
                       <Typography
                         variant="body2"

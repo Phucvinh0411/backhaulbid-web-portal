@@ -119,6 +119,7 @@ function AccountPanel({ accountState, account, role, onRetry, onEmailUpdated }) 
 
   if (accountState === "loading") return <LoadingCard />;
   if (accountState === "error") return <ErrorCard message="Không thể tải thông tin tài khoản." onRetry={onRetry} />;
+  const isAdmin = String(account?.role || "").toUpperCase() === "ADMIN" || role === ROLE.admin;
   const isGoogleLinked = account.authProvider === "GOOGLE";
   const normalizedInputEmail = emailInput.trim().toLowerCase();
   const otpPendingForCurrentInput = Boolean(otpSentEmail && otpSentEmail === normalizedInputEmail);
@@ -189,7 +190,12 @@ function AccountPanel({ accountState, account, role, onRetry, onEmailUpdated }) 
       const updated = await updateAccountEmail(trimmed, cleanOtp);
       onEmailUpdated?.(updated);
       closeEmailEditor();
-      setEmailFeedback({ severity: "success", message: "Đã xác minh OTP và cập nhật email nhận thông báo." });
+      setEmailFeedback({
+        severity: "success",
+        message: isAdmin
+          ? "Đã xác minh OTP và cập nhật email tài khoản quản trị."
+          : "Đã xác minh OTP và cập nhật email nhận thông báo.",
+      });
     } catch (error) {
       setEmailFeedback({ severity: "error", message: getApiErrorMessage(error, "Không thể xác minh OTP để cập nhật email.") });
     } finally {
@@ -273,7 +279,9 @@ function AccountPanel({ accountState, account, role, onRetry, onEmailUpdated }) 
       />
       {!account.email && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          Tài khoản chưa có email. Hãy thêm email để nhận mã OTP khi ký hợp đồng điện tử.
+          {isAdmin
+            ? "Tài khoản quản trị chưa có email. Hãy thêm email để nhận mã xác thực và thông báo hệ thống."
+            : "Tài khoản chưa có email. Hãy thêm email để nhận mã OTP khi ký hợp đồng điện tử."}
         </Alert>
       )}
       {emailFeedback && <Alert severity={emailFeedback.severity} sx={{ mb: 2 }}>{emailFeedback.message}</Alert>}
@@ -288,8 +296,9 @@ function AccountPanel({ accountState, account, role, onRetry, onEmailUpdated }) 
         <Box component="form" onSubmit={handleSaveEmail} sx={{ mt: 2.5, pt: 2, borderTop: "1px solid", borderColor: "divider", display: "flex", flexDirection: "column", gap: 1.5 }}>
           <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5, alignItems: "flex-start" }}>
             <TextField
-              label="Email nhận OTP ký hợp đồng"
+              label={isAdmin ? "Email tài khoản quản trị" : "Email nhận OTP ký hợp đồng"}
               type="email"
+              autoComplete="email"
               size="small"
               value={emailInput}
               onChange={(event) => {
@@ -340,9 +349,21 @@ function AccountPanel({ accountState, account, role, onRetry, onEmailUpdated }) 
       )}
       {editingPassword && (
         <Box component="form" onSubmit={handleSavePassword} sx={{ mt: 2.5, pt: 2, borderTop: "1px solid", borderColor: "divider", display: "flex", flexDirection: "column", gap: 1.5 }}>
+          <input
+            type="text"
+            name="username"
+            autoComplete="username"
+            value={account?.phone || account?.email || ""}
+            readOnly
+            tabIndex={-1}
+            aria-hidden="true"
+            className="sr-only"
+          />
           <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>Đổi mật khẩu đăng nhập</Typography>
           <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(3, minmax(0, 1fr))" }, gap: 1.5 }}>
             <TextField
+              id="profile-current-password"
+              name="currentPassword"
               label="Mật khẩu hiện tại"
               type="password"
               size="small"
@@ -352,6 +373,8 @@ function AccountPanel({ accountState, account, role, onRetry, onEmailUpdated }) 
               autoComplete="current-password"
             />
             <TextField
+              id="profile-new-password"
+              name="newPassword"
               label="Mật khẩu mới (tối thiểu 8 ký tự)"
               type="password"
               size="small"
@@ -361,6 +384,8 @@ function AccountPanel({ accountState, account, role, onRetry, onEmailUpdated }) 
               autoComplete="new-password"
             />
             <TextField
+              id="profile-confirm-password"
+              name="confirmPassword"
               label="Nhập lại mật khẩu mới"
               type="password"
               size="small"

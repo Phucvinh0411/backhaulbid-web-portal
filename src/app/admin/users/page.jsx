@@ -35,6 +35,7 @@ import { identityApi } from "@/services/identityApi";
 import { getApiErrorMessage } from "@/services/errorMessage";
 import { getPaginationItemAriaLabel, shortId } from "@/lib/format";
 import { useGlobalNotification } from "@/components/common/NotificationPopup";
+import { filterAdminUsers } from "@/app/admin/adminHelpers";
 
 const typeOptions = [
   { value: "all", label: "Tất cả" },
@@ -44,25 +45,34 @@ const typeOptions = [
   { value: "ADMIN", label: "Admin" },
 ];
 
+const statusOptions = [
+  { value: "all", label: "Tất cả" },
+  { value: "ACTIVE", label: "Hoạt động" },
+  { value: "INACTIVE", label: "Ngừng hoạt động" },
+  { value: "BLOCKED", label: "Đã khóa" },
+];
+
 const typeLabels = Object.fromEntries(
   typeOptions.map((item) => [item.value, item.label]),
 );
 
+const verificationLabels = {
+  PENDING: "Chờ duyệt",
+  VERIFIED: "Đã xác minh",
+  REJECTED: "Từ chối",
+  EXPIRED: "Hết hạn",
+  NOT_SUBMITTED: "Chưa nộp",
+};
+
 const formatDate = (value) =>
   value ? new Date(value).toLocaleDateString("vi-VN") : "Chưa cập nhật";
 
-const getDisplayStatus = (user) => user.verificationStatus || user.status;
-
 function StatusChip({ user }) {
-  const status = getDisplayStatus(user);
+  const status = String(user?.status || "").toUpperCase();
   const designs = {
-    PENDING: ["Chờ duyệt", "warning"],
-    VERIFIED: ["Đã xác minh", "success"],
-    REJECTED: ["Từ chối", "danger"],
-    ACTIVE: ["Đang hoạt động", "success"],
-    INACTIVE: ["Chưa kích hoạt", "warning"],
+    ACTIVE: ["Hoạt động", "success"],
+    INACTIVE: ["Ngừng hoạt động", "warning"],
     BLOCKED: ["Đã khóa", "danger"],
-    EXPIRED: ["Hết hạn", "neutral"],
   };
   const [label, tone] = designs[status] || [status || "Chưa rõ", "neutral"];
   return <AdminStatusChip label={label} tone={tone} />;
@@ -79,6 +89,7 @@ export default function AdminUsersPage() {
   const [rowsPerPage, setRowsPerPage] = useState(5);
   const [searchQuery, setSearchQuery] = useState("");
   const [filterType, setFilterType] = useState("all");
+  const [filterStatus, setFilterStatus] = useState("all");
   const [order, setOrder] = useState("asc");
   const [orderBy, setOrderBy] = useState("displayName");
 
@@ -107,17 +118,10 @@ export default function AdminUsersPage() {
     };
   }, [notify]);
 
-  const filteredUsers = useMemo(() => {
-    const query = searchQuery.trim().toLocaleLowerCase("vi");
-    return users.filter((user) => {
-      const matchesType = filterType === "all" || user.role === filterType;
-      const haystack = [user.displayName, user.email, user.phone, user.id]
-        .filter(Boolean)
-        .join(" ")
-        .toLocaleLowerCase("vi");
-      return matchesType && (!query || haystack.includes(query));
-    });
-  }, [filterType, searchQuery, users]);
+  const filteredUsers = useMemo(
+    () => filterAdminUsers(users, { searchQuery, filterType, filterStatus }),
+    [filterStatus, filterType, searchQuery, users],
+  );
 
   const sortedUsers = useMemo(() => {
     return [...filteredUsers].sort((a, b) => {
@@ -182,9 +186,9 @@ export default function AdminUsersPage() {
     <AdminPageShell>
       <AdminPageHeader
         title="Quản lý người dùng & eKYC"
-        subtitle="Theo dõi tài khoản chủ hàng, chủ xe và tài xế từ identity service."
+        subtitle="Theo dõi và quản lý tài khoản chủ hàng, chủ xe và tài xế trên hệ thống."
         breadcrumbs={[
-          { label: "Admin", path: "/admin" },
+          { label: "Tổng quan", path: "/admin" },
           { label: "Người dùng" },
         ]}
       />
@@ -202,12 +206,25 @@ export default function AdminUsersPage() {
             placeholder="Tìm tên, email, mã hồ sơ..."
           />
           <AdminSelectField
+            name="roleFilter"
+            ariaLabel="Lọc vai trò"
             value={filterType}
             onChange={(event) => {
               setFilterType(event.target.value);
               setPage(0);
             }}
             options={typeOptions}
+          />
+          <AdminSelectField
+            name="statusFilter"
+            ariaLabel="Lọc trạng thái"
+            value={filterStatus}
+            onChange={(event) => {
+              setFilterStatus(event.target.value);
+              setPage(0);
+            }}
+            options={statusOptions}
+            minWidth={175}
           />
         </AdminToolbar>
         <AdminTableContainer minWidth={960}>
@@ -298,6 +315,11 @@ export default function AdminUsersPage() {
                   </TableCell>
                   <TableCell>
                     <StatusChip user={row} />
+                    {row.verificationStatus && (
+                      <Typography variant="caption" sx={{ color: "text.secondary", display: "block", mt: 0.5 }}>
+                        Xác minh: {verificationLabels[row.verificationStatus] || row.verificationStatus}
+                      </Typography>
+                    )}
                   </TableCell>
                   <TableCell align="right">
                     <IconButton
@@ -428,7 +450,7 @@ export default function AdminUsersPage() {
                         mb: 0.75,
                       }}
                     >
-                      Trạng thái xác minh/tài khoản
+                      Trạng thái tài khoản
                     </Typography>
                     <StatusChip user={selectedUser} />
                   </Box>
@@ -452,13 +474,7 @@ export default function AdminUsersPage() {
                   <Typography variant="body2">
                     Trạng thái eKYC/doanh nghiệp:{" "}
                     <strong>
-                      {({
-                        PENDING: "Chờ duyệt",
-                        VERIFIED: "Đã xác minh",
-                        REJECTED: "Từ chối",
-                        EXPIRED: "Hết hạn",
-                        NOT_SUBMITTED: "Chưa nộp",
-                      }[selectedUser.verificationStatus] || selectedUser.verificationStatus || "Chưa có dữ liệu")}
+                      {verificationLabels[selectedUser.verificationStatus] || selectedUser.verificationStatus || "Chưa có dữ liệu"}
                     </strong>
                   </Typography>
                   <Typography variant="body2" sx={{ mt: 1 }}>

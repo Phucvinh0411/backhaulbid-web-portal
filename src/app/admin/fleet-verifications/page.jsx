@@ -40,7 +40,9 @@ import {
 import { identityApi } from "@/services/identityApi";
 import { getApiErrorMessage } from "@/services/errorMessage";
 import { useGlobalNotification } from "@/components/common/NotificationPopup";
+import { useNativeInputSync } from "@/hooks/useNativeInputSync";
 import { shortId } from "@/lib/format";
+import { buildAccountLabelMap, getFleetReviewHeading } from "@/app/admin/adminHelpers";
 
 const STATUS_META = {
   PENDING: { label: "Chờ duyệt", tone: "warning" },
@@ -74,6 +76,7 @@ export default function FleetVerificationsPage() {
   const [reviewing, setReviewing] = useState(null);
   const [detailRow, setDetailRow] = useState(null);
   const [reason, setReason] = useState("");
+  const reasonInputRef = useNativeInputSync(setReason);
   const [saving, setSaving] = useState(false);
 
   const accountsLoadedRef = useRef(false);
@@ -98,14 +101,7 @@ export default function FleetVerificationsPage() {
               .catch(() => null),
       ]);
       if (Array.isArray(accounts)) {
-        const map = {};
-        accounts.forEach((account) => {
-          if (account?.id) {
-            map[String(account.id)] =
-              account.companyName || account.fullName || account.phone || `Tài khoản #${shortId(account.id)}`;
-          }
-        });
-        setAccountNames(map);
+        setAccountNames(buildAccountLabelMap(accounts));
       }
       setRows(Array.isArray(data) ? data : []);
     } catch (loadError) {
@@ -182,7 +178,7 @@ export default function FleetVerificationsPage() {
         title="Duyệt đội xe"
         subtitle="Kiểm tra và phê duyệt phương tiện, tài xế trước khi tham gia vận chuyển."
         breadcrumbs={[
-          { label: "Admin", path: "/admin" },
+          { label: "Tổng quan", path: "/admin" },
           { label: "Vận hành", path: "/admin/fleet-verifications" },
           { label: "Duyệt đội xe" },
         ]}
@@ -215,7 +211,7 @@ export default function FleetVerificationsPage() {
           </Tabs>
         </Box>
         <AdminToolbar
-          title="Hồ sơ chờ duyệt"
+          title={getFleetReviewHeading(status)}
           subtitle={`${rows.length} hồ sơ phù hợp`}
         >
           <AdminSelectField
@@ -478,9 +474,15 @@ export default function FleetVerificationsPage() {
               fullWidth
               multiline
               minRows={3}
+              required
               label="Lý do từ chối"
+              placeholder="Nhập lý do từ chối hồ sơ..."
+              helperText="Bắt buộc nhập lý do khi từ chối hồ sơ."
               value={reason}
               onChange={(event) => setReason(event.target.value)}
+              onInput={(event) => setReason(event.target.value)}
+              inputRef={reasonInputRef}
+              inputProps={{ maxLength: 500 }}
               sx={{ mt: 1 }}
             />
           ) : (
@@ -498,7 +500,7 @@ export default function FleetVerificationsPage() {
           </AdminSecondaryButton>
           <AdminPrimaryButton
             onClick={() => void submitReview()}
-            disabled={saving}
+            disabled={saving || (reviewing?.decision === "REJECT" && !reason.trim())}
             sx={
               reviewing?.decision === "REJECT"
                 ? { bgcolor: "var(--color-danger)", "&:hover": { bgcolor: "var(--color-danger)" } }

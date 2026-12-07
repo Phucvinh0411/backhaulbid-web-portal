@@ -17,12 +17,13 @@ export default function ViewModeToggle({ viewMode, onChange, size = "small", sx 
       exclusive
       onChange={handleChange}
       size={size}
+      aria-label="Chế độ hiển thị"
       sx={sx}
     >
-      <ToggleButton value="CARD" aria-label="card view">
+      <ToggleButton value="CARD" aria-label="Chế độ thẻ">
         <ViewModuleIcon />
       </ToggleButton>
-      <ToggleButton value="TABLE" aria-label="table view">
+      <ToggleButton value="TABLE" aria-label="Chế độ bảng">
         <ViewListIcon />
       </ToggleButton>
     </ToggleButtonGroup>

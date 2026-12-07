@@ -43,6 +43,7 @@ import { mapContractResponses, getContractTrackingHref } from "@/services/contra
 import { formatContractCode, shortId } from "@/lib/format";
 import { useGlobalNotification } from "@/components/common/NotificationPopup";
 import useAccountVerification from "@/hooks/useAccountVerification";
+import { blurActiveModalElement, useModalFocusGuard } from "@/components/tracking/modalFocus";
 
 export const CONTRACT_FILTERS = [
   { value: "ALL", label: "Tất cả" },
@@ -96,6 +97,19 @@ export default function ContractsManagementScreen({
   const [order, setOrder] = useState("asc");
   const [orderBy, setOrderBy] = useState("id");
   const isMobile = useMediaQuery((theme) => theme.breakpoints.down("sm"));
+  useModalFocusGuard(openDetailDrawer);
+  useModalFocusGuard(openSignDialog);
+
+  const closeDetailDrawer = () => {
+    blurActiveModalElement();
+    setOpenDetailDrawer(false);
+  };
+
+  const closeSignDialog = () => {
+    if (signing) return;
+    blurActiveModalElement();
+    setOpenSignDialog(false);
+  };
 
   const isShipper = role === "shipper";
   const basePath = isShipper ? "/shipper" : "/carrier";
@@ -284,6 +298,7 @@ export default function ContractsManagementScreen({
         setItems((current) => current.map((contract) =>
           contract.id === selectedContract.id ? { ...contract, ...mappedContract } : contract,
         ));
+        blurActiveModalElement();
         setOpenSignDialog(false);
         notify.success("Đã ký hợp đồng vận chuyển thành công.");
       } catch (error) {
@@ -498,12 +513,13 @@ export default function ContractsManagementScreen({
         </TableContainer>
       )}
 
-      <DetailDrawer
-        open={openDetailDrawer}
-        onClose={() => setOpenDetailDrawer(false)}
-        title="Chi tiết hợp đồng"
-        width={540}
-      >
+      {!openSignDialog && (
+        <DetailDrawer
+          open={openDetailDrawer}
+          onClose={closeDetailDrawer}
+          title="Chi tiết hợp đồng"
+          width={540}
+        >
         {selectedContract && (
           <Box className="space-y-4">
             <Box className="rounded-xl border border-line bg-white p-4">
@@ -576,6 +592,7 @@ export default function ContractsManagementScreen({
                 startIcon={<VerifiedUserIcon />}
                 disabled={signingLocked}
                 onClick={() => {
+                  blurActiveModalElement();
                   setOpenDetailDrawer(false);
                   openSign(selectedContract);
                 }}
@@ -600,11 +617,12 @@ export default function ContractsManagementScreen({
             ) : null}
           </Box>
         )}
-      </DetailDrawer>
+        </DetailDrawer>
+      )}
 
       <ResponsiveDialog
         open={openSignDialog}
-        onClose={() => setOpenSignDialog(false)}
+        onClose={closeSignDialog}
         busy={signing}
         titleId="sign-contract-dialog-title"
         title={
@@ -615,7 +633,7 @@ export default function ContractsManagementScreen({
         }
         actions={
           <>
-            <ActionButton variant="text" onClick={() => setOpenSignDialog(false)} disabled={signing}>
+            <ActionButton variant="text" onClick={closeSignDialog} disabled={signing}>
               Hủy
             </ActionButton>
             <ActionButton

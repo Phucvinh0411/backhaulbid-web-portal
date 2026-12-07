@@ -30,6 +30,7 @@ import {
 import { openBlobInNewTab, saveBlob } from "./claimFiles";
 import TripCargoDocumentsSection from "./TripCargoDocumentsSection";
 import { HANDOVER_CONDITION_LABEL } from "./tripHandoverPresentation";
+import { blurActiveModalElement, useModalFocusGuard } from "./modalFocus";
 
 // Claim drafts can only be prepared once the goods have left the pickup point.
 const CLAIM_TRIP_STATUSES = ["PICKED_UP", "IN_TRANSIT", "DELIVERED", "COMPLETED"];
@@ -287,6 +288,7 @@ function CreateClaimDialog({ open, tripId, onClose, onCreated }) {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
+  useModalFocusGuard(open);
 
   const update = (key) => (event) => {
     setForm((current) => ({ ...current, [key]: event.target.value }));
@@ -295,6 +297,7 @@ function CreateClaimDialog({ open, tripId, onClose, onCreated }) {
 
   const close = () => {
     if (submittingRef.current) return;
+    blurActiveModalElement();
     setForm({ incidentType: "DAMAGE", occurredAt: "", description: "", claimedAmount: "" });
     setError("");
     onClose?.();
@@ -317,6 +320,7 @@ function CreateClaimDialog({ open, tripId, onClose, onCreated }) {
         description: form.description.trim(),
         claimedAmount: form.claimedAmount.trim() || null,
       });
+      blurActiveModalElement();
       setForm({ incidentType: "DAMAGE", occurredAt: "", description: "", claimedAmount: "" });
       await onCreated?.();
     } catch (requestError) {

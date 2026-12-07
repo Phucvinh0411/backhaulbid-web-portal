@@ -4,7 +4,7 @@ import TimeWindowCard from "./route/TimeWindowCard";
 import { ROUTE_POINTS } from "./route/routePointConfig";
 import { useSaveToAddressBook } from "./route/useSaveToAddressBook";
 
-export default function Step2RouteInfo({ form, updateForm, onOpenAddressBook }) {
+export default function Step2RouteInfo({ form, updateForm, onOpenAddressBook, fieldErrors = {} }) {
   const { save, savingTarget } = useSaveToAddressBook();
 
   return (
@@ -16,12 +16,13 @@ export default function Step2RouteInfo({ form, updateForm, onOpenAddressBook }) 
           form={form}
           updateForm={updateForm}
           saving={savingTarget === config.target}
+          addressError={config.target === "FROM" ? fieldErrors.fromPlace : fieldErrors.toPlace}
           onOpenAddressBook={onOpenAddressBook}
           onSave={save}
         />
       ))}
       <RouteRoadPreviewCard form={form} />
-      <TimeWindowCard form={form} updateForm={updateForm} />
+      <TimeWindowCard form={form} updateForm={updateForm} fieldErrors={fieldErrors} />
     </div>
   );
 }

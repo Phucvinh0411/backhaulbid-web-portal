@@ -41,7 +41,7 @@ import { getMyVehicles } from "@/services/fleetApi";
 import { contractApi } from "@/services/contractApi";
 import { listAuctions, listMyRegistrations } from "@/services/biddingApi";
 import { tokens } from "@/theme/theme";
-import { shortId } from "@/lib/format";
+import { getPaginationItemAriaLabel, shortId } from "@/lib/format";
 import { unwrapListData } from "@/services/responseData";
 import useAccountVerification from "@/hooks/useAccountVerification";
 
@@ -420,7 +420,19 @@ export default function CarrierDashboard() {
                   </Box>
                 ))}
               </Box>
-              {dashboard.auctions.length > 0 && <Box className="flex justify-center mt-4"><Pagination count={totalPages} page={auctionPage} onChange={(event, value) => setAuctionPage(value)} size="small" color="primary" /></Box>}
+              {dashboard.auctions.length > 0 && (
+                <Box className="flex justify-center mt-4">
+                  <Pagination
+                    count={totalPages}
+                    page={auctionPage}
+                    onChange={(event, value) => setAuctionPage(value)}
+                    size="small"
+                    color="primary"
+                    aria-label="Phân trang phiên đang mở"
+                    getItemAriaLabel={getPaginationItemAriaLabel}
+                  />
+                </Box>
+              )}
               <Button component={Link} href="/carrier/auctions" variant="outlined" fullWidth sx={{ mt: 4 }}>Khám phá thêm</Button>
               <Button component={Link} href="/carrier/statistics" variant="text" fullWidth sx={{ mt: 1 }}>Xem thống kê</Button>
             </CardContent>

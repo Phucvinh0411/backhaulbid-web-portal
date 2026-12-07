@@ -14,13 +14,26 @@ const toDate = (value) => {
   return Number.isNaN(date.getTime()) ? null : date;
 };
 
-export const validateCreateAuctionForm = (form, now = new Date()) => {
-  if (!hasValue(form.goodsName)) return "Vui lòng nhập tên lô hàng.";
-  if (!hasValue(form.goodsCategory)) return "Vui lòng chọn loại hàng hóa.";
+export function getStep1FieldErrors(form = {}) {
+  const errors = {};
+  if (!hasValue(form.goodsName)) errors.goodsName = "Vui lòng nhập tên lô hàng.";
+  if (!hasValue(form.goodsCategory)) errors.goodsCategory = "Vui lòng chọn loại hàng hóa.";
   if (!Number.isFinite(Number(form.weight)) || Number(form.weight) <= 0) {
-    return "Trọng lượng phải lớn hơn 0.";
+    errors.weight = "Trọng lượng phải lớn hơn 0.";
   }
-  if (!hasValue(form.requiredVehicleType)) return "Vui lòng chọn loại xe yêu cầu.";
+  if (!hasValue(form.requiredVehicleType)) {
+    errors.requiredVehicleType = "Vui lòng chọn loại xe yêu cầu.";
+  }
+  return errors;
+}
+
+export function validateAuctionStep1(form = {}) {
+  const fieldErrors = getStep1FieldErrors(form);
+  if (fieldErrors.goodsName) return fieldErrors.goodsName;
+  if (fieldErrors.goodsCategory) return fieldErrors.goodsCategory;
+  if (fieldErrors.weight) return fieldErrors.weight;
+  if (fieldErrors.requiredVehicleType) return fieldErrors.requiredVehicleType;
+
   const documents = form.valueDocuments ?? [];
   if (!everyDocumentClassified(documents)) return "Chọn loại cho từng chứng từ giá trị hàng.";
   const checklist = valueDocumentChecklist({
@@ -31,12 +44,76 @@ export const validateCreateAuctionForm = (form, now = new Date()) => {
   if (!checklist.satisfied) {
     return `Phiên yêu cầu nhà xe có bảo hiểm còn thiếu: ${checklist.missingItems.join("; ")}. ${CHECKLIST_NOTE}`;
   }
+  return null;
+}
+
+export function getStep2FieldErrors(form = {}) {
+  const errors = {};
+  if (!isCompletePlace(form.fromPlace)) {
+    errors.fromPlace = "Vui lòng chọn địa chỉ lấy hàng từ gợi ý hoặc trên bản đồ.";
+  }
+  if (!isCompletePlace(form.toPlace)) {
+    errors.toPlace = "Vui lòng chọn địa chỉ giao hàng từ gợi ý hoặc trên bản đồ.";
+  }
+
+  const earliestPickup = toDate(form.earliestPickup);
+  const latestPickup = toDate(form.latestPickup);
+  const earliestDelivery = toDate(form.earliestDelivery);
+  const latestDelivery = toDate(form.latestDelivery);
+
+  if (!earliestPickup) errors.earliestPickup = "Vui lòng chọn thời gian nhận hàng sớm nhất.";
+  if (!latestPickup) errors.latestPickup = "Vui lòng chọn thời gian nhận hàng trễ nhất.";
+  if (earliestPickup && latestPickup && earliestPickup > latestPickup) {
+    errors.latestPickup = "Nhận hàng trễ nhất phải sau hoặc bằng nhận hàng sớm nhất.";
+  }
+
+  if (!earliestDelivery) errors.earliestDelivery = "Vui lòng chọn thời gian giao hàng sớm nhất.";
+  if (!latestDelivery) errors.latestDelivery = "Vui lòng chọn thời gian giao hàng trễ nhất.";
+  if (earliestDelivery && latestDelivery && earliestDelivery > latestDelivery) {
+    errors.latestDelivery = "Giao hàng trễ nhất phải sau hoặc bằng giao hàng sớm nhất.";
+  }
+  if (earliestPickup && earliestDelivery && earliestDelivery < earliestPickup) {
+    errors.earliestDelivery = "Thời gian giao hàng không được trước thời gian nhận hàng.";
+  }
+  if (earliestPickup && latestDelivery && latestDelivery < earliestPickup) {
+    errors.latestDelivery = "Thời gian giao hàng không được trước thời gian nhận hàng.";
+  }
+
+  return errors;
+}
+
+export function validateAuctionStep2(form = {}) {
   if (!isCompletePlace(form.fromPlace)) {
     return "Vui lòng chọn địa chỉ lấy hàng từ gợi ý hoặc trên bản đồ.";
   }
   if (!isCompletePlace(form.toPlace)) {
     return "Vui lòng chọn địa chỉ giao hàng từ gợi ý hoặc trên bản đồ.";
   }
+
+  const earliestPickup = toDate(form.earliestPickup);
+  const latestPickup = toDate(form.latestPickup);
+  const earliestDelivery = toDate(form.earliestDelivery);
+  const latestDelivery = toDate(form.latestDelivery);
+  if (!earliestPickup || !latestPickup) {
+    return "Vui lòng nhập đầy đủ khung thời gian nhận hàng dự kiến ở Bước 2.";
+  }
+  if (!earliestDelivery || !latestDelivery) {
+    return "Vui lòng nhập đầy đủ khung thời gian giao hàng dự kiến ở Bước 2.";
+  }
+  if (earliestPickup > latestPickup) {
+    return "Thời gian nhận hàng sớm nhất không được sau nhận hàng trễ nhất.";
+  }
+  if (earliestDelivery > latestDelivery) {
+    return "Thời gian giao hàng sớm nhất không được sau giao hàng trễ nhất.";
+  }
+  if (earliestDelivery < earliestPickup || latestDelivery < earliestPickup) {
+    return "Khung thời gian giao hàng dự kiến không được trước thời gian nhận hàng.";
+  }
+
+  return null;
+}
+
+export function validateAuctionStep3(form = {}, now = new Date()) {
   if (!Number.isFinite(Number(form.maxPrice)) || Number(form.maxPrice) <= 0) {
     return "Vui lòng nhập giá trần lớn hơn 0.";
   }
@@ -77,30 +154,24 @@ export const validateCreateAuctionForm = (form, now = new Date()) => {
   }
 
   const earliestPickup = toDate(form.earliestPickup);
-  const latestPickup = toDate(form.latestPickup);
-  const earliestDelivery = toDate(form.earliestDelivery);
-  const latestDelivery = toDate(form.latestDelivery);
-  if (!earliestPickup || !latestPickup) {
-    return "Vui lòng nhập đầy đủ khung thời gian nhận hàng dự kiến ở Bước 2.";
-  }
-  if (!earliestDelivery || !latestDelivery) {
-    return "Vui lòng nhập đầy đủ khung thời gian giao hàng dự kiến ở Bước 2.";
-  }
-  if (earliestPickup > latestPickup) {
-    return "Thời gian nhận hàng sớm nhất không được sau nhận hàng trễ nhất.";
-  }
-  if (earliestDelivery > latestDelivery) {
-    return "Thời gian giao hàng sớm nhất không được sau giao hàng trễ nhất.";
-  }
-  if (earliestDelivery < earliestPickup || latestDelivery < earliestPickup) {
-    return "Khung thời gian giao hàng dự kiến không được trước thời gian nhận hàng.";
-  }
-  if (earliestPickup <= end) {
+  if (earliestPickup && earliestPickup <= end) {
     return "Thời gian nhận hàng dự kiến phải sau thời điểm kết thúc đấu giá.";
   }
 
   return null;
-};
+}
+
+export function validateAuctionStep(step, form = {}, now = new Date()) {
+  if (step === 0) return validateAuctionStep1(form);
+  if (step === 1) return validateAuctionStep2(form);
+  if (step === 2) return validateAuctionStep3(form, now);
+  return validateCreateAuctionForm(form, now);
+}
+
+export const validateCreateAuctionForm = (form, now = new Date()) =>
+  validateAuctionStep1(form) ||
+  validateAuctionStep2(form) ||
+  validateAuctionStep3(form, now);
 
 const toIsoOrUndefined = (value) => {
   const date = toDate(value);

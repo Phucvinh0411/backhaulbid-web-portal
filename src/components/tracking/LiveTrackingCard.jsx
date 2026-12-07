@@ -5,7 +5,7 @@ import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import { StatusBadge } from "@/components/ui";
 import { formatDateTime } from "@/lib/format";
-import { locationSourceLabel, locationTime } from "./trackingPresentation";
+import { isHistoricalTripStatus, locationSourceLabel, locationTime } from "./trackingPresentation";
 
 function formatDistance(meters) {
   if (meters == null || !Number.isFinite(meters)) return "—";
@@ -39,16 +39,20 @@ function formatRelativeAgo(isoTime, nowMs) {
 }
 
 export default function LiveTrackingCard({
+  tripStatus = "",
   freshness,
   latestLocation,
   progress,
   speedKmh,
   historySampled,
   historyTotalPoints,
+  locationCount = 0,
 }) {
+  const historical = isHistoricalTripStatus(tripStatus);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
+    if (historical) return undefined;
     const tick = () => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       setNowMs(Date.now());
@@ -59,15 +63,19 @@ export default function LiveTrackingCard({
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", tick);
     };
-  }, []);
+  }, [historical]);
 
   const observedAt = locationTime(latestLocation);
-  const relativeText = formatRelativeAgo(observedAt, nowMs);
-  const eta = formatEta(progress?.etaSeconds, nowMs);
+  const relativeText = historical
+    ? (observedAt ? "Vị trí cuối cùng" : "")
+    : formatRelativeAgo(observedAt, nowMs);
+  const eta = historical ? null : formatEta(progress?.etaSeconds, nowMs);
   const ratioPercent =
-    progress?.progressRatio != null
+    !historical && progress?.progressRatio != null
       ? Math.min(100, Math.max(0, Math.round(progress.progressRatio * 100)))
       : null;
+  const recordedPoints = Math.max(Number(historyTotalPoints) || 0, Number(locationCount) || 0);
+  const showMetrics = Boolean(progress?.traveledMeters > 0 || (!historical && progress?.remainingMeters != null) || latestLocation || recordedPoints > 0);
 
   return (
     <Box sx={{ px: 2, pb: 2, pt: 1.5, borderTop: "1px solid", borderColor: "divider", bgcolor: "var(--color-surface-sunken, rgba(248,250,252,0.7))" }}>
@@ -109,13 +117,15 @@ export default function LiveTrackingCard({
         </Box>
       )}
 
-      {(progress?.traveledMeters > 0 || progress?.remainingMeters != null || latestLocation) && (
+      {showMetrics && (
         <Box
           sx={{
             mt: 1.5,
             display: "grid",
             gap: 1.5,
-            gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", sm: "repeat(4, minmax(0, 1fr))" },
+            gridTemplateColumns: historical
+              ? { xs: "repeat(2, minmax(0, 1fr))", sm: "repeat(2, minmax(0, 1fr))" }
+              : { xs: "repeat(2, minmax(0, 1fr))", sm: "repeat(4, minmax(0, 1fr))" },
           }}
         >
           <Box sx={{ p: 1.25, bgcolor: "background.paper", borderRadius: 2, border: "1px solid", borderColor: "divider" }}>
@@ -127,37 +137,50 @@ export default function LiveTrackingCard({
             </Typography>
           </Box>
 
-          <Box sx={{ p: 1.25, bgcolor: "background.paper", borderRadius: 2, border: "1px solid", borderColor: "divider" }}>
-            <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>
-              Quãng đường còn lại
-            </Typography>
-            <Typography className="tabular" sx={{ fontWeight: 700, fontSize: "1rem", mt: 0.25 }}>
-              {formatDistance(progress?.remainingMeters)}
-            </Typography>
-          </Box>
-
-          <Box sx={{ p: 1.25, bgcolor: "background.paper", borderRadius: 2, border: "1px solid", borderColor: "divider" }}>
-            <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>
-              Thời gian dự kiến (ETA)
-            </Typography>
-            <Typography className="tabular" sx={{ fontWeight: 700, fontSize: "1rem", mt: 0.25, color: "primary.main" }}>
-              {eta.main}
-            </Typography>
-            {eta.sub && (
-              <Typography variant="caption" className="tabular" sx={{ color: "text.secondary", display: "block" }}>
-                {eta.sub}
+          {historical ? (
+            <Box sx={{ p: 1.25, bgcolor: "background.paper", borderRadius: 2, border: "1px solid", borderColor: "divider" }}>
+              <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>
+                Dữ liệu vị trí đã ghi nhận
               </Typography>
-            )}
-          </Box>
+              <Typography className="tabular" sx={{ fontWeight: 700, fontSize: "1rem", mt: 0.25 }}>
+                {recordedPoints > 0 ? `${recordedPoints.toLocaleString("vi-VN")} điểm` : "—"}
+              </Typography>
+            </Box>
+          ) : (
+            <>
+              <Box sx={{ p: 1.25, bgcolor: "background.paper", borderRadius: 2, border: "1px solid", borderColor: "divider" }}>
+                <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>
+                  Quãng đường còn lại
+                </Typography>
+                <Typography className="tabular" sx={{ fontWeight: 700, fontSize: "1rem", mt: 0.25 }}>
+                  {formatDistance(progress?.remainingMeters)}
+                </Typography>
+              </Box>
 
-          <Box sx={{ p: 1.25, bgcolor: "background.paper", borderRadius: 2, border: "1px solid", borderColor: "divider" }}>
-            <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>
-              Tốc độ xe
-            </Typography>
-            <Typography className="tabular" sx={{ fontWeight: 700, fontSize: "1rem", mt: 0.25 }}>
-              {speedKmh != null ? `${speedKmh} km/h` : latestLocation ? "Đang dừng / Chậm" : "—"}
-            </Typography>
-          </Box>
+              <Box sx={{ p: 1.25, bgcolor: "background.paper", borderRadius: 2, border: "1px solid", borderColor: "divider" }}>
+                <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>
+                  Thời gian dự kiến (ETA)
+                </Typography>
+                <Typography className="tabular" sx={{ fontWeight: 700, fontSize: "1rem", mt: 0.25, color: "primary.main" }}>
+                  {eta.main}
+                </Typography>
+                {eta.sub && (
+                  <Typography variant="caption" className="tabular" sx={{ color: "text.secondary", display: "block" }}>
+                    {eta.sub}
+                  </Typography>
+                )}
+              </Box>
+
+              <Box sx={{ p: 1.25, bgcolor: "background.paper", borderRadius: 2, border: "1px solid", borderColor: "divider" }}>
+                <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>
+                  Tốc độ xe
+                </Typography>
+                <Typography className="tabular" sx={{ fontWeight: 700, fontSize: "1rem", mt: 0.25 }}>
+                  {speedKmh != null ? `${speedKmh} km/h` : latestLocation ? "Đang dừng / Chậm" : "—"}
+                </Typography>
+              </Box>
+            </>
+          )}
         </Box>
       )}
 

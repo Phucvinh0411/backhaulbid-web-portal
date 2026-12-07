@@ -22,36 +22,22 @@ import {
 import { getAdminSettings, saveAdminSettings } from "@/services/adminSettingsApi";
 import { walletApi } from "@/services/walletApi";
 import { useGlobalNotification } from "@/components/common/NotificationPopup";
+import { formatMoney } from "@/lib/format";
+import SettingRow from "@/app/admin/settings/SettingRow";
+import { validatePaymentSettings } from "@/app/admin/settings/settingsValidation";
 
-function SettingRow({ label, helper, children }) {
-  return (
-    <Box
-      sx={{
-        display: "grid",
-        gridTemplateColumns: { xs: "1fr", md: "240px 1fr" },
-        gap: { xs: 1, md: 2 },
-        alignItems: "center",
-        py: 2,
-      }}
-    >
-      <Box>
-        <Typography variant="subtitle2" sx={{ color: "text.primary", fontWeight: 700 }}>
-          {label}
-        </Typography>
-        {helper && (
-          <Typography variant="caption" sx={{ color: "text.secondary", display: "block", mt: 0.5 }}>
-            {helper}
-          </Typography>
-        )}
-      </Box>
-      <Box>{children}</Box>
-    </Box>
-  );
-}
+const INITIAL_VALUES = {
+  commissionRate: "",
+  minDepositShipper: "",
+  minDepositCarrier: "",
+  paymentGateway: "",
+  maxWithdrawLimit: "",
+};
 
 export default function PaymentSettingsPage() {
   const notify = useGlobalNotification();
-  const [settings, setSettings] = useState({});
+  const [values, setValues] = useState(INITIAL_VALUES);
+  const [errors, setErrors] = useState({});
   const [walletSummary, setWalletSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -59,7 +45,17 @@ export default function PaymentSettingsPage() {
   useEffect(() => {
     let active = true;
     getAdminSettings("payment")
-      .then((response) => active && setSettings((current) => ({ ...current, ...(response.values || {}) })))
+      .then((response) => {
+        if (!active) return;
+        const loaded = response.values || {};
+        setValues({
+          commissionRate: loaded.commissionRate != null ? String(loaded.commissionRate) : "",
+          minDepositShipper: loaded.minDepositShipper != null ? String(loaded.minDepositShipper) : "",
+          minDepositCarrier: loaded.minDepositCarrier != null ? String(loaded.minDepositCarrier) : "",
+          paymentGateway: loaded.paymentGateway ?? "",
+          maxWithdrawLimit: loaded.maxWithdrawLimit != null ? String(loaded.maxWithdrawLimit) : "",
+        });
+      })
       .catch(() => active && notify.error("Không tải được cấu hình thanh toán từ API."))
       .finally(() => active && setLoading(false));
     walletApi.getAdminSummary()
@@ -68,12 +64,31 @@ export default function PaymentSettingsPage() {
     return () => { active = false; };
   }, [notify]);
 
+  const updateField = (field, nextValue) => {
+    setValues((current) => ({ ...current, [field]: nextValue }));
+    setErrors((current) => (current[field] ? { ...current, [field]: "" } : current));
+  };
+
   const handleSave = async (event) => {
     event.preventDefault();
+    const validation = validatePaymentSettings(values);
+    if (!validation.isValid) {
+      setErrors(validation.errors);
+      notify.warning("Vui lòng kiểm tra lại các thông số cấu hình thanh toán.");
+      return;
+    }
+
+    setErrors({});
     setSaving(true);
     try {
-      const values = Object.fromEntries(new FormData(event.currentTarget).entries());
-      await saveAdminSettings("payment", values);
+      await saveAdminSettings("payment", validation.sanitized);
+      setValues({
+        commissionRate: String(validation.sanitized.commissionRate),
+        minDepositShipper: String(validation.sanitized.minDepositShipper),
+        minDepositCarrier: String(validation.sanitized.minDepositCarrier),
+        paymentGateway: validation.sanitized.paymentGateway,
+        maxWithdrawLimit: String(validation.sanitized.maxWithdrawLimit),
+      });
       notify.success("Đã lưu cấu hình thanh toán.");
     } catch {
       notify.error("Không thể lưu cấu hình thanh toán.");
@@ -84,13 +99,13 @@ export default function PaymentSettingsPage() {
 
   return (
     <AdminPageShell>
-      <form onSubmit={handleSave} key={loading ? "settings-loading" : "settings-loaded"}>
+      <form onSubmit={handleSave} noValidate>
         <AdminPageHeader
           title="Thanh toán & ký quỹ"
           subtitle="Quản lý tỷ lệ hoa hồng nền tảng, mức ký quỹ tối thiểu và cấu hình rút nạp dòng tiền."
           breadcrumbs={[
-            { label: "Admin", path: "/admin" },
-            { label: "Cài đặt" },
+            { label: "Tổng quan", path: "/admin" },
+            { label: "Cài đặt", path: "/admin/settings" },
             { label: "Thanh toán & ký quỹ" },
           ]}
           action={
@@ -106,7 +121,20 @@ export default function PaymentSettingsPage() {
             <AdminSectionCard title="Cấu hình tài chính" subtitle="Cài đặt hoa hồng, ký quỹ toàn hệ thống">
               <Box sx={{ p: { xs: 2.5, md: 3.5 } }}>
                 <SettingRow label="Hoa hồng nền tảng" helper="Khấu trừ trực tiếp trên tổng giá trị giao dịch (%)">
-                  <TextField name="commissionRate" type="number" defaultValue={settings.commissionRate ?? ""} fullWidth size="small" disabled={loading} />
+                  <TextField
+                    name="commissionRate"
+                    type="number"
+                    required
+                    value={values.commissionRate}
+                    onChange={(event) => updateField("commissionRate", event.target.value)}
+                    error={Boolean(errors.commissionRate)}
+                    helperText={errors.commissionRate}
+                    inputProps={{ min: 0, max: 100, step: "0.1" }}
+                    InputProps={{ endAdornment: <InputAdornment position="end">%</InputAdornment> }}
+                    fullWidth
+                    size="small"
+                    disabled={loading}
+                  />
                 </SettingRow>
                 
                 <Divider sx={{ my: 1 }} />
@@ -114,23 +142,35 @@ export default function PaymentSettingsPage() {
                 <SettingRow label="Ký quỹ tối thiểu (Chủ hàng)" helper="Hạn mức giữ tiền để đảm bảo khả năng thanh toán">
                   <TextField
                     name="minDepositShipper"
-                    defaultValue={settings.minDepositShipper ?? ""}
+                    type="number"
+                    required
+                    value={values.minDepositShipper}
+                    onChange={(event) => updateField("minDepositShipper", event.target.value)}
+                    error={Boolean(errors.minDepositShipper)}
+                    helperText={errors.minDepositShipper}
+                    inputProps={{ min: 1, step: 1000 }}
                     fullWidth
                     size="small"
-                    InputProps={{ endAdornment: <InputAdornment position="end">VND</InputAdornment> }}
+                    InputProps={{ endAdornment: <InputAdornment position="end">₫</InputAdornment> }}
                     disabled={loading}
                   />
                 </SettingRow>
                 
                 <Divider sx={{ my: 1 }} />
                 
-                <SettingRow label="Ký quỹ tối thiểu (Nhà xe)" helper="Đảm bảo trách nhiệm không bùng chuyến">
+                <SettingRow label="Ký quỹ tối thiểu (Nhà xe)" helper="Đảm bảo trách nhiệm thực hiện chuyến vận chuyển đã trúng thầu">
                   <TextField
                     name="minDepositCarrier"
-                    defaultValue={settings.minDepositCarrier ?? ""}
+                    type="number"
+                    required
+                    value={values.minDepositCarrier}
+                    onChange={(event) => updateField("minDepositCarrier", event.target.value)}
+                    error={Boolean(errors.minDepositCarrier)}
+                    helperText={errors.minDepositCarrier}
+                    inputProps={{ min: 1, step: 1000 }}
                     fullWidth
                     size="small"
-                    InputProps={{ endAdornment: <InputAdornment position="end">VND</InputAdornment> }}
+                    InputProps={{ endAdornment: <InputAdornment position="end">₫</InputAdornment> }}
                     disabled={loading}
                   />
                 </SettingRow>
@@ -138,7 +178,18 @@ export default function PaymentSettingsPage() {
                 <Divider sx={{ my: 1 }} />
 
                 <SettingRow label="Cổng thanh toán mặc định" helper="Phương thức nạp/rút tiền hệ thống">
-                  <TextField name="paymentGateway" defaultValue={settings.paymentGateway ?? ""} select fullWidth size="small" disabled={loading}>
+                  <TextField
+                    name="paymentGateway"
+                    required
+                    value={values.paymentGateway}
+                    onChange={(event) => updateField("paymentGateway", event.target.value)}
+                    error={Boolean(errors.paymentGateway)}
+                    helperText={errors.paymentGateway}
+                    select
+                    fullWidth
+                    size="small"
+                    disabled={loading}
+                  >
                     <MenuItem value="sepay">Cổng thanh toán SePay</MenuItem>
                     <MenuItem value="vnpay">Cổng thanh toán VNPay</MenuItem>
                     <MenuItem value="momo">Ví điện tử MoMo</MenuItem>
@@ -148,13 +199,19 @@ export default function PaymentSettingsPage() {
 
                 <Divider sx={{ my: 1 }} />
 
-                <SettingRow label="Hạn mức rút tiền tối đa" helper="Hạn mức trong một giao dịch rút (VND)">
+                <SettingRow label="Hạn mức rút tiền tối đa" helper="Hạn mức tối đa trong một giao dịch rút (₫)">
                   <TextField
                     name="maxWithdrawLimit"
-                    defaultValue={settings.maxWithdrawLimit ?? ""}
+                    type="number"
+                    required
+                    value={values.maxWithdrawLimit}
+                    onChange={(event) => updateField("maxWithdrawLimit", event.target.value)}
+                    error={Boolean(errors.maxWithdrawLimit)}
+                    helperText={errors.maxWithdrawLimit}
+                    inputProps={{ min: 1, step: 1000 }}
                     fullWidth
                     size="small"
-                    InputProps={{ endAdornment: <InputAdornment position="end">VND</InputAdornment> }}
+                    InputProps={{ endAdornment: <InputAdornment position="end">₫</InputAdornment> }}
                     disabled={loading}
                   />
                 </SettingRow>
@@ -177,7 +234,7 @@ export default function PaymentSettingsPage() {
                       Tổng số dư ký quỹ đảm bảo
                     </Typography>
                     <Typography variant="h6" className="tabular" sx={{ fontWeight: 700, color: "text.primary" }}>
-                      {walletSummary?.deposits == null ? "Chưa có dữ liệu" : new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 }).format(Number(walletSummary.deposits))}
+                      {formatMoney(walletSummary?.deposits, "Chưa có dữ liệu")}
                     </Typography>
                   </Box>
                 </Box>
@@ -192,7 +249,7 @@ export default function PaymentSettingsPage() {
                       Doanh thu hoa hồng tạm giữ
                     </Typography>
                     <Typography variant="h6" className="tabular" sx={{ fontWeight: 700, color: "success.main" }}>
-                      {walletSummary?.auctionFees == null ? "Chưa có dữ liệu" : new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 }).format(Number(walletSummary.auctionFees))}
+                      {formatMoney(walletSummary?.auctionFees, "Chưa có dữ liệu")}
                     </Typography>
                   </Box>
                 </Box>

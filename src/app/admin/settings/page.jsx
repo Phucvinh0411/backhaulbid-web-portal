@@ -22,37 +22,21 @@ import {
   AdminSectionCard,
 } from "@/components/admin/AdminUI";
 import { useGlobalNotification } from "@/components/common/NotificationPopup";
+import SettingRow from "@/app/admin/settings/SettingRow";
+import { validateGeneralSettings } from "@/app/admin/settings/settingsValidation";
 
-function SettingRow({ label, helper, children }) {
-  return (
-    <Box
-      sx={{
-        display: "grid",
-        gridTemplateColumns: { xs: "1fr", md: "240px 1fr" },
-        gap: { xs: 1, md: 2 },
-        alignItems: "center",
-        py: 2,
-      }}
-    >
-      <Box>
-        <Typography variant="subtitle2" sx={{ color: "text.primary", fontWeight: 700 }}>
-          {label}
-        </Typography>
-        {helper && (
-          <Typography variant="caption" sx={{ color: "text.secondary", display: "block", mt: 0.5 }}>
-            {helper}
-          </Typography>
-        )}
-      </Box>
-      <Box>{children}</Box>
-    </Box>
-  );
-}
+const INITIAL_VALUES = {
+  platformName: "",
+  systemEmail: "",
+  supportPhone: "",
+  timezone: "",
+  maintenanceMode: false,
+};
 
 export default function AdminSettingsPage() {
   const notify = useGlobalNotification();
-  const [maintenance, setMaintenance] = useState(false);
-  const [settings, setSettings] = useState({});
+  const [values, setValues] = useState(INITIAL_VALUES);
+  const [errors, setErrors] = useState({});
   const [serverHealth, setServerHealth] = useState(null);
   const isHttps = useSyncExternalStore(
     () => () => {},
@@ -67,9 +51,14 @@ export default function AdminSettingsPage() {
     getAdminSettings("general")
       .then((response) => {
         if (!active) return;
-        const values = response.values || {};
-        setSettings((current) => ({ ...current, ...values }));
-        setMaintenance(Boolean(values.maintenanceMode));
+        const loaded = response.values || {};
+        setValues({
+          platformName: loaded.platformName ?? "",
+          systemEmail: loaded.systemEmail ?? "",
+          supportPhone: loaded.supportPhone ?? "",
+          timezone: loaded.timezone ?? "",
+          maintenanceMode: Boolean(loaded.maintenanceMode),
+        });
       })
       .catch(() => active && notify.error("Không tải được cấu hình chung từ API."))
       .finally(() => active && setLoading(false));
@@ -79,13 +68,25 @@ export default function AdminSettingsPage() {
     return () => { active = false; };
   }, [notify]);
 
+  const updateField = (field, nextValue) => {
+    setValues((current) => ({ ...current, [field]: nextValue }));
+    setErrors((current) => (current[field] ? { ...current, [field]: "" } : current));
+  };
+
   const handleSave = async (event) => {
     event.preventDefault();
+    const validation = validateGeneralSettings(values);
+    if (!validation.isValid) {
+      setErrors(validation.errors);
+      notify.warning("Vui lòng kiểm tra lại các thông tin cấu hình chung.");
+      return;
+    }
+
+    setErrors({});
     setSaving(true);
     try {
-      const values = Object.fromEntries(new FormData(event.currentTarget).entries());
-      values.maintenanceMode = maintenance;
-      await saveAdminSettings("general", values);
+      await saveAdminSettings("general", validation.sanitized);
+      setValues(validation.sanitized);
       notify.success("Đã lưu cấu hình chung.");
     } catch {
       notify.error("Không thể lưu cấu hình chung.");
@@ -96,12 +97,12 @@ export default function AdminSettingsPage() {
 
   return (
     <AdminPageShell>
-      <form onSubmit={handleSave} key={loading ? "settings-loading" : "settings-loaded"}>
+      <form onSubmit={handleSave} noValidate>
         <AdminPageHeader
           title="Cài đặt hệ thống"
           subtitle="Quản lý các thông số cấu hình cơ bản, múi giờ và trạng thái bảo trì của nền tảng."
           breadcrumbs={[
-            { label: "Admin", path: "/admin" },
+            { label: "Tổng quan", path: "/admin" },
             { label: "Cài đặt" },
             { label: "Cấu hình chung" },
           ]}
@@ -118,25 +119,69 @@ export default function AdminSettingsPage() {
             <AdminSectionCard title="Cấu hình hệ thống" subtitle="Các cài đặt cốt lõi toàn nền tảng">
               <Box sx={{ p: { xs: 2.5, md: 3.5 } }}>
                 <SettingRow label="Tên nền tảng" helper="Hiển thị trên tiêu đề và email gửi đi">
-                  <TextField name="platformName" defaultValue={settings.platformName ?? ""} fullWidth size="small" disabled={loading} />
+                  <TextField
+                    name="platformName"
+                    required
+                    value={values.platformName}
+                    onChange={(event) => updateField("platformName", event.target.value)}
+                    error={Boolean(errors.platformName)}
+                    helperText={errors.platformName}
+                    inputProps={{ maxLength: 120 }}
+                    fullWidth
+                    size="small"
+                    disabled={loading}
+                  />
                 </SettingRow>
                 
                 <Divider sx={{ my: 1 }} />
                 
                 <SettingRow label="Email hệ thống" helper="Địa chỉ email dùng gửi thông báo tự động">
-                  <TextField name="systemEmail" defaultValue={settings.systemEmail ?? ""} fullWidth size="small" disabled={loading} />
+                  <TextField
+                    name="systemEmail"
+                    type="email"
+                    required
+                    value={values.systemEmail}
+                    onChange={(event) => updateField("systemEmail", event.target.value)}
+                    error={Boolean(errors.systemEmail)}
+                    helperText={errors.systemEmail}
+                    fullWidth
+                    size="small"
+                    disabled={loading}
+                  />
                 </SettingRow>
                 
                 <Divider sx={{ my: 1 }} />
                 
                 <SettingRow label="Hotline hỗ trợ" helper="Tổng đài chăm sóc khách hàng 24/7">
-                  <TextField name="supportPhone" defaultValue={settings.supportPhone ?? ""} fullWidth size="small" disabled={loading} />
+                  <TextField
+                    name="supportPhone"
+                    type="tel"
+                    required
+                    value={values.supportPhone}
+                    onChange={(event) => updateField("supportPhone", event.target.value)}
+                    error={Boolean(errors.supportPhone)}
+                    helperText={errors.supportPhone}
+                    fullWidth
+                    size="small"
+                    disabled={loading}
+                  />
                 </SettingRow>
                 
                 <Divider sx={{ my: 1 }} />
 
                 <SettingRow label="Múi giờ hệ thống" helper="Thời gian áp dụng cho các phiên đấu giá">
-                  <TextField name="timezone" defaultValue={settings.timezone ?? ""} select fullWidth size="small" disabled={loading}>
+                  <TextField
+                    name="timezone"
+                    required
+                    value={values.timezone}
+                    onChange={(event) => updateField("timezone", event.target.value)}
+                    error={Boolean(errors.timezone)}
+                    helperText={errors.timezone}
+                    select
+                    fullWidth
+                    size="small"
+                    disabled={loading}
+                  >
                     <MenuItem value="GMT+7">Hà Nội, Băng Cốc, Jakarta (GMT+7)</MenuItem>
                     <MenuItem value="GMT+8">Singapore, Bắc Kinh, Manila (GMT+8)</MenuItem>
                     <MenuItem value="GMT+0">Giờ chuẩn quốc tế (GMT+0)</MenuItem>
@@ -149,14 +194,15 @@ export default function AdminSettingsPage() {
                   <FormControlLabel
                     control={
                       <Switch
-                        checked={maintenance}
-                        onChange={(e) => setMaintenance(e.target.checked)}
+                        checked={values.maintenanceMode}
+                        onChange={(e) => updateField("maintenanceMode", e.target.checked)}
+                        inputProps={{ "aria-label": "Bật hoặc tắt chế độ bảo trì" }}
                         color="error"
                         disabled={loading}
                       />
                     }
-                    label={maintenance ? "Đang bật (Chỉ admin truy cập)" : "Đang tắt (Hoạt động bình thường)"}
-                    sx={{ "& .MuiFormControlLabel-label": { fontSize: "0.85rem", fontWeight: 600, color: maintenance ? "error.main" : "text.secondary" } }}
+                    label={values.maintenanceMode ? "Đang bật (Chỉ admin truy cập)" : "Đang tắt (Hoạt động bình thường)"}
+                    sx={{ "& .MuiFormControlLabel-label": { fontSize: "0.85rem", fontWeight: 600, color: values.maintenanceMode ? "error.main" : "text.secondary" } }}
                   />
                 </SettingRow>
               </Box>
@@ -165,7 +211,7 @@ export default function AdminSettingsPage() {
 
           {/* Trạng thái máy chủ / Server status info */}
           <Grid item xs={12} lg={4}>
-            <AdminSectionCard title="Trạng thái máy chủ" subtitle="Giám sát hiệu năng phần cứng thời gian thực">
+            <AdminSectionCard title="Trạng thái máy chủ" subtitle="Giám sát kết nối và tình trạng vận hành">
               <Box sx={{ p: 2.5, display: "flex", flexDirection: "column", gap: 3.5 }}>
                 
                 {/* Status indicator */}
@@ -173,10 +219,10 @@ export default function AdminSettingsPage() {
                   <CircleIcon color={serverHealth ? "success" : "disabled"} sx={{ fontSize: 14, animation: serverHealth ? "pulse 2s infinite" : "none" }} />
                   <Box>
                     <Typography variant="subtitle2" sx={{ fontWeight: 700, color: "emerald.700", lineHeight: 1.2 }}>
-                      {serverHealth === null ? "Đang kiểm tra hệ thống" : serverHealth ? "Hệ thống đang hoạt động" : "Không kết nối được health endpoint"}
+                      {serverHealth === null ? "Đang kiểm tra hệ thống" : serverHealth ? "Hệ thống đang hoạt động" : "Không kết nối được máy chủ"}
                     </Typography>
                     <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                      Trạng thái được đọc trực tiếp từ actuator của API gateway
+                      Trạng thái được cập nhật trực tiếp từ cổng kết nối hệ thống
                     </Typography>
                   </Box>
                 </Box>
@@ -187,10 +233,10 @@ export default function AdminSettingsPage() {
                     <DnsOutlinedIcon sx={{ color: "text.secondary", fontSize: 20 }} />
                     <Box sx={{ flex: 1 }}>
                       <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>
-                        Cơ sở dữ liệu &amp; Probes
+                        Kết nối dịch vụ nền tảng
                       </Typography>
                       <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                        {serverHealth === null ? "Đang kiểm tra..." : serverHealth ? "Liveness / Readiness: Đang hoạt động" : "Không kết nối"}
+                        {serverHealth === null ? "Đang kiểm tra..." : serverHealth ? "Hệ thống sẵn sàng hoạt động" : "Không kết nối"}
                       </Typography>
                     </Box>
                   </Box>

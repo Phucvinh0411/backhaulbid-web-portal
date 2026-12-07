@@ -3,7 +3,7 @@ const CODE_MESSAGES = {
   WALLET_403: "Tài khoản hiện tại không có quyền thực hiện thao tác ví này. Vui lòng kiểm tra đúng vai trò tài khoản.",
   WALLET_404: "Không tìm thấy giao dịch hoặc đơn thanh toán. Vui lòng tải lại danh sách rồi thử lại.",
   WALLET_409: "Đơn nạp hoặc giao dịch ví đang ở trạng thái không thể tiếp tục. Vui lòng kiểm tra số dư và trạng thái đơn rồi thử lại.",
-  WALLET_422: "Thông tin thanh toán chưa hợp lệ hoặc số tiền không khớp. Vui lòng kiểm tra lại trước khi thử lại.",
+  WALLET_422: "Số dư khả dụng không đủ hoặc thông tin thanh toán chưa hợp lệ. Vui lòng kiểm tra lại trước khi thử lại.",
   EKYC_REQUIRED: "Tài khoản chưa xác thực định danh người đại diện (eKYC). Vui lòng hoàn tất eKYC trước khi thực hiện thao tác này.",
   ACCOUNT_VERIFICATION_REQUIRED: "Tài khoản chưa hoàn tất xác minh doanh nghiệp. Vui lòng gửi và chờ duyệt hồ sơ doanh nghiệp trước khi thực hiện thao tác này.",
   CARRIER_COVERAGE_REQUIRED: "Phiên đấu giá yêu cầu bảo hiểm trách nhiệm hàng hóa còn hiệu lực. Vui lòng cập nhật và chờ duyệt chứng từ bảo hiểm tại cài đặt tài khoản.",
@@ -60,8 +60,23 @@ export function translateBidMessage(message) {
 
 function translateKnownMessage(message, status, code) {
   const normalized = String(message || "").trim();
-  if (!normalized) return undefined;
+  if (/insufficient (available )?balance/i.test(normalized)) {
+    return "Số dư khả dụng trong ví không đủ để thực hiện giao dịch. Vui lòng kiểm tra số dư hoặc nạp thêm tiền.";
+  }
+  if (/payment amount does not match/i.test(normalized)) {
+    return "Số tiền thanh toán không khớp với đơn nạp. Vui lòng kiểm tra lại đơn và thử lại.";
+  }
+  if (/withdrawal amount must be a positive whole vnd amount/i.test(normalized)) {
+    return "Số tiền rút phải là số nguyên VND lớn hơn 0.";
+  }
+  if (/withdrawal request not found/i.test(normalized)) {
+    return "Không tìm thấy yêu cầu rút tiền cần xử lý.";
+  }
+  if (/withdrawal request was already processed/i.test(normalized)) {
+    return "Yêu cầu rút tiền này đã được xử lý trước đó.";
+  }
   if (CODE_MESSAGES[code]) return CODE_MESSAGES[code];
+  if (!normalized) return undefined;
   if (status === 401) return "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại rồi thử lại.";
   if (SAFE_VIETNAMESE_MESSAGE.test(normalized) && !TECHNICAL_MESSAGE.test(normalized)) return normalized;
   if (status === 403 || /forbidden|do not have access|role required|permission/i.test(normalized)) {
@@ -111,14 +126,8 @@ function translateKnownMessage(message, status, code) {
   }
   const bidMessage = translateBidMessage(normalized);
   if (bidMessage) return bidMessage;
-  if (/insufficient (available )?balance/i.test(normalized)) {
-    return "Số dư ví không đủ để thanh toán. Vui lòng nạp thêm tiền rồi thử lại.";
-  }
   if (/wallet did not return a creation fee hold|wallet service did not return a valid creation fee hold|wallet service returned an invalid response/i.test(normalized)) {
     return "Dịch vụ ví chưa trả về mã giữ phí tạo phiên. Giao dịch chưa hoàn tất; vui lòng thử lại sau hoặc liên hệ quản trị viên.";
-  }
-  if (/payment amount does not match/i.test(normalized)) {
-    return "Số tiền thanh toán không khớp với đơn nạp. Vui lòng kiểm tra lại đơn và thử lại.";
   }
   if (/unsupported|invalid.*(file|type|format)|file.*(large|size)/i.test(normalized)) {
     return "Tệp tải lên chưa đúng định dạng hoặc quá dung lượng. Vui lòng chọn tệp được hỗ trợ rồi thử lại.";

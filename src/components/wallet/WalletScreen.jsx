@@ -49,6 +49,11 @@ import {
   formatTransactionTypeLabel,
 } from "@/services/walletFormatters";
 import WalletDetailDialog, { WalletDetailRow } from "./WalletDetailDialog";
+import {
+  formatWalletInput,
+  parseWalletAmountInput,
+  validateWalletAction,
+} from "./walletValidation";
 
 const OUTFLOW_TYPES = new Set(["WITHDRAW", "FREEZE", "AUCTION_FEE", "PENALTY"]);
 
@@ -82,11 +87,6 @@ function submitCheckoutForm(checkout) {
   form.remove();
 }
 
-function formatWalletInput(value) {
-  const digits = String(value || "").replace(/\D/g, "");
-  return digits ? new Intl.NumberFormat("vi-VN").format(Number(digits)) : "";
-}
-
 export default function WalletScreen({ role = "shipper", standalone = true, initialView = "overview" }) {
   const isShipper = role === "shipper";
   const isTransactionsView = isShipper && initialView === "transactions";
@@ -113,6 +113,8 @@ export default function WalletScreen({ role = "shipper", standalone = true, init
   const [bankAccountNumber, setBankAccountNumber] = useState("");
   const [accountHolderName, setAccountHolderName] = useState("");
   const [walletActionLoading, setWalletActionLoading] = useState(false);
+  const [walletDialogError, setWalletDialogError] = useState("");
+  const [walletFieldErrors, setWalletFieldErrors] = useState({});
   const [pendingTopUp, setPendingTopUp] = useState(null);
   const [order, setOrder] = useState("desc");
   const [orderBy, setOrderBy] = useState("time");
@@ -238,21 +240,46 @@ export default function WalletScreen({ role = "shipper", standalone = true, init
     setBankName("");
     setBankAccountNumber("");
     setAccountHolderName("");
+    setWalletDialogError("");
+    setWalletFieldErrors({});
     setOpenWalletDialog(true);
   };
 
+  const closeWalletDialog = () => {
+    if (walletActionLoading) return;
+    setOpenWalletDialog(false);
+    setWalletDialogError("");
+    setWalletFieldErrors({});
+  };
+
+  const clearWalletFieldError = (field) => {
+    setWalletDialogError("");
+    setWalletFieldErrors((previous) =>
+      previous[field] ? { ...previous, [field]: "" } : previous,
+    );
+  };
+
   const handleWalletActionSubmit = async () => {
-    const amount = Number(walletAmount);
-    if (!Number.isInteger(amount) || amount < 10000) {
-      notify.warning(`${walletActionType === "deposit" ? "Số tiền nạp" : "Số tiền rút"} phải là số nguyên và từ 10.000 ₫.`);
+    const validation = validateWalletAction({
+      actionType: walletActionType,
+      amountRaw: walletAmount,
+      availableBalance: balance,
+      bankName,
+      bankAccountNumber,
+      accountHolderName,
+    });
+    if (!validation.valid) {
+      setWalletDialogError(validation.message);
+      setWalletFieldErrors(
+        validation.field ? { [validation.field]: validation.message } : {},
+      );
+      notify.warning(validation.message);
       return;
     }
 
-    if (walletActionType === "withdraw" && (!bankName.trim() || !/^[0-9]{6,30}$/.test(bankAccountNumber.trim()) || !accountHolderName.trim())) {
-      notify.warning("Vui lòng nhập đầy đủ ngân hàng, số tài khoản 6-30 chữ số và tên chủ tài khoản.");
-      return;
-    }
-
+    const { amount } = validation;
+    setWalletDialogError("");
+    setWalletFieldErrors({});
     setWalletActionLoading(true);
     try {
       if (walletActionType === "withdraw") {
@@ -283,7 +310,15 @@ export default function WalletScreen({ role = "shipper", standalone = true, init
         notify.info(`Đã tạo đơn nạp ${formatCurrency(amount)}. Hoàn tất thanh toán ở tab mới để cập nhật số dư.`);
       }
     } catch (error) {
-      notify.error(getApiErrorMessage(error, "Không thể tạo đơn thanh toán."));
+      const fallback = walletActionType === "withdraw"
+        ? "Không thể gửi yêu cầu rút tiền."
+        : "Không thể tạo đơn thanh toán.";
+      const apiMessage = getApiErrorMessage(error, fallback);
+      setWalletDialogError(apiMessage);
+      if (error?.response?.status === 422 || /số dư|số tiền/i.test(apiMessage)) {
+        setWalletFieldErrors({ amount: apiMessage });
+      }
+      notify.error(apiMessage);
     } finally {
       setWalletActionLoading(false);
     }
@@ -593,17 +628,17 @@ export default function WalletScreen({ role = "shipper", standalone = true, init
 
       <ResponsiveDialog
         open={openWalletDialog}
-        onClose={() => !walletActionLoading && setOpenWalletDialog(false)}
+        onClose={closeWalletDialog}
         title={walletActionType === "deposit" ? "Nạp tiền qua SePay" : "Yêu cầu rút tiền"}
         titleId="wallet-action-dialog-title"
         maxWidth="xs"
         busy={walletActionLoading}
         actions={
           <>
-            <Button onClick={() => setOpenWalletDialog(false)} variant="text" disabled={walletActionLoading}>
+            <Button onClick={closeWalletDialog} variant="text" disabled={walletActionLoading}>
               Hủy
             </Button>
-            <Button onClick={handleWalletActionSubmit} disabled={!walletAmount || walletActionLoading} variant="contained">
+            <Button onClick={handleWalletActionSubmit} disabled={walletActionLoading} variant="contained">
               {walletActionLoading ? <CircularProgress size={20} color="inherit" /> : walletActionType === "deposit" ? "Tạo đơn thanh toán" : "Gửi yêu cầu rút"}
             </Button>
           </>
@@ -615,6 +650,11 @@ export default function WalletScreen({ role = "shipper", standalone = true, init
           ) : (
             <Alert severity="warning">Yêu cầu sẽ khóa số tiền ngay lập tức và chờ admin duyệt. Nếu bị từ chối, số tiền sẽ được hoàn lại.</Alert>
           )}
+          {walletDialogError && (
+            <Alert severity="error" role="alert">
+              {walletDialogError}
+            </Alert>
+          )}
           <TextField
             label={walletActionType === "deposit" ? "Số tiền nạp (VND)" : "Số tiền rút (VND)"}
             type="text"
@@ -622,9 +662,18 @@ export default function WalletScreen({ role = "shipper", standalone = true, init
             placeholder="Tối thiểu 10.000"
             fullWidth
             value={formatWalletInput(walletAmount)}
-            onChange={(event) => setWalletAmount(event.target.value.replace(/\D/g, ""))}
+            onChange={(event) => {
+              setWalletAmount(parseWalletAmountInput(event.target.value, walletAmount));
+              clearWalletFieldError("amount");
+            }}
             disabled={walletActionLoading}
-            helperText="Tự động phân tách hàng nghìn để dễ kiểm tra"
+            error={Boolean(walletFieldErrors.amount)}
+            helperText={
+              walletFieldErrors.amount ||
+              (walletActionType === "withdraw"
+                ? `Số dư khả dụng: ${formatCurrency(balance)}. Tối thiểu 10.000 ₫.`
+                : "Tối thiểu 10.000 ₫. Tự động phân tách hàng nghìn để dễ kiểm tra.")
+            }
             inputProps={{
               "aria-label": walletActionType === "deposit" ? "Số tiền nạp bằng VND" : "Số tiền rút bằng VND",
               style: { fontVariantNumeric: "tabular-nums", fontWeight: 600 },
@@ -633,9 +682,43 @@ export default function WalletScreen({ role = "shipper", standalone = true, init
           />
           {walletActionType === "withdraw" && (
             <>
-              <TextField label="Ngân hàng nhận" fullWidth value={bankName} onChange={(event) => setBankName(event.target.value)} disabled={walletActionLoading} />
-              <TextField label="Số tài khoản" inputMode="numeric" fullWidth value={bankAccountNumber} onChange={(event) => setBankAccountNumber(event.target.value.replace(/\D/g, ""))} disabled={walletActionLoading} />
-              <TextField label="Tên chủ tài khoản" fullWidth value={accountHolderName} onChange={(event) => setAccountHolderName(event.target.value)} disabled={walletActionLoading} />
+              <TextField
+                label="Ngân hàng nhận"
+                fullWidth
+                value={bankName}
+                onChange={(event) => {
+                  setBankName(event.target.value);
+                  clearWalletFieldError("bankName");
+                }}
+                error={Boolean(walletFieldErrors.bankName)}
+                helperText={walletFieldErrors.bankName || ""}
+                disabled={walletActionLoading}
+              />
+              <TextField
+                label="Số tài khoản"
+                inputMode="numeric"
+                fullWidth
+                value={bankAccountNumber}
+                onChange={(event) => {
+                  setBankAccountNumber(event.target.value.replace(/\D/g, ""));
+                  clearWalletFieldError("bankAccountNumber");
+                }}
+                error={Boolean(walletFieldErrors.bankAccountNumber)}
+                helperText={walletFieldErrors.bankAccountNumber || "Nhập 6-30 chữ số."}
+                disabled={walletActionLoading}
+              />
+              <TextField
+                label="Tên chủ tài khoản"
+                fullWidth
+                value={accountHolderName}
+                onChange={(event) => {
+                  setAccountHolderName(event.target.value);
+                  clearWalletFieldError("accountHolderName");
+                }}
+                error={Boolean(walletFieldErrors.accountHolderName)}
+                helperText={walletFieldErrors.accountHolderName || ""}
+                disabled={walletActionLoading}
+              />
             </>
           )}
         </div>

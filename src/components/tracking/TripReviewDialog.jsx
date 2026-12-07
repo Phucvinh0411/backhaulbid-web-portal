@@ -10,9 +10,11 @@ import Typography from "@mui/material/Typography";
 import { ResponsiveDialog } from "@/components/ui";
 import { contractApi } from "@/services/contractApi";
 import { getApiErrorMessage } from "@/services/errorMessage";
+import { blurActiveModalElement, useModalFocusGuard } from "./modalFocus";
 
 const COMMENT_LIMIT = 1000;
 const RATING_LABELS = ["", "Rất tệ", "Chưa tốt", "Bình thường", "Tốt", "Rất tốt"];
+const getRatingLabelText = (value) => `${value} sao${RATING_LABELS[value] ? ` (${RATING_LABELS[value]})` : ""}`;
 
 /**
  * The shipper's one review of a completed trip. Sends only the star rating and the trimmed comment;
@@ -26,6 +28,7 @@ export default function TripReviewDialog({ open, tripId, onClose, onSaved }) {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
+  useModalFocusGuard(open);
 
   const reset = () => {
     setRating(null);
@@ -36,6 +39,7 @@ export default function TripReviewDialog({ open, tripId, onClose, onSaved }) {
 
   const close = () => {
     if (submittingRef.current) return;
+    blurActiveModalElement();
     reset();
     onClose?.();
   };
@@ -53,10 +57,12 @@ export default function TripReviewDialog({ open, tripId, onClose, onSaved }) {
     try {
       const trimmed = comment.trim();
       const saved = await contractApi.createTripReview(tripId, { rating, comment: trimmed || null });
+      blurActiveModalElement();
       reset();
       onSaved?.(saved);
     } catch (requestError) {
       if (requestError?.response?.status === 409) {
+        blurActiveModalElement();
         reset();
         onSaved?.(null);
         return;
@@ -99,6 +105,8 @@ export default function TripReviewDialog({ open, tripId, onClose, onSaved }) {
             size="large"
             disabled={submitting}
             aria-label="Số sao đánh giá"
+            emptyLabelText="Chưa chọn sao"
+            getLabelText={getRatingLabelText}
             onChange={(_, value) => {
               setRating(value);
               setFieldError("");

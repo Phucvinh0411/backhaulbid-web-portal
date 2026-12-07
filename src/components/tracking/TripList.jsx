@@ -6,8 +6,9 @@ import Typography from "@mui/material/Typography";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import TripProgress from "./TripProgress";
 import { RouteLine, StatusBadge } from "@/components/ui";
-import { getTripStatusMeta } from "@/lib/statusMeta";
+import { getTripStatusMeta, isTripClosed } from "@/lib/statusMeta";
 import { formatAddress, formatDateTime, formatMoney, shortId } from "@/lib/format";
+import { isTripDelaySuppressed } from "./trackingPresentation";
 
 /** Whether a WAITING_PICKUP trip already has a signed contract allowing driver assignment. */
 export function isContractReadyForDriver(trip) {
@@ -27,7 +28,9 @@ export function getTripNextStep(trip, role) {
   }
   if (role === "shipper") {
     if (trip.status === "DELIVERED") return { label: "Cần xác nhận nhận hàng", tone: "danger" };
-    if (trip.canCancelForLateDelivery) return { label: "Xe trễ hơn 1 giờ", tone: "warning" };
+    if (!isTripDelaySuppressed(trip) && !isTripClosed(trip.status) && trip.canCancelForLateDelivery) {
+      return { label: "Xe trễ hơn 1 giờ", tone: "warning" };
+    }
   }
   return null;
 }
